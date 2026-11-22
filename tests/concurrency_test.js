@@ -1,0 +1,136 @@
+const assert = require('assert');
+const http = require('http');
+const { createApp } = require('../backend/src/server');
+const db = require('../backend/src/config/db');
+
+function request(port, method, path, data = null, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const postData = data ? JSON.stringify(data) : null;
+    const reqHeaders = { ...headers };
+    if (postData) {
+      reqHeaders['Content-Type'] = 'application/json';
+      reqHeaders['Content-Length'] = Buffer.byteLength(postData);
+    }
+
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port,
+      path,
+      method,
+      headers: reqHeaders
+    }, (res) => {
+      let body = '';
+      res.on('data', chunk => { body += chunk; });
+      res.on('end', () => {
+        try {
+          resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(body) });
+        } catch (_) {
+          resolve({ status: res.statusCode, headers: res.headers, body: null, raw: body });
+        }
+      });
+    });
+    req.on('error', reject);
+    if (postData) req.write(postData);
+    req.end();
+  });
+}
+
+async function runTests() {
+  console.log("============================================================");
+  console.log("🧪 RUNNING FLASH-SEAT CONCURRENCY & REPRODUCIBILITY TEST SUITE");
+  console.log("============================================================\n");
+
+  const app = createApp({ trustProxy: false, forceHttps: false });
+  const server = await new Promise(resolve => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const port = server.address().port;
+
+  let passed = 0;
+  let total = 0;
+
+  async function test(name, fn) {
+    total++;
+    try {
+      await fn();
+      console.log(`✅ TEST ${total} PASSED: ${name}`);
+      passed++;
+    } catch (err) {
+      console.error(`❌ TEST ${total} FAILED: ${name}`);
+      console.error(`   Reason: ${err.message}`);
+    }
+  }
+
+  try {
+    // 1. Healthcheck
+    await test("Healthcheck endpoint responds with 200 HEALTHY", async () => {
+      const res = await request(port, 'GET', '/api/v1/health');
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.data.status, "HEALTHY");
+    });
+
+    // 2. Initial Matrix contains 48 seats
+    await test("Seats endpoint returns exactly 48 stadium seats", async () => {
+      const res = await request(port, 'GET', '/api/v1/seats');
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.data.seats.length, 48);
+      assert.strictEqual(res.body.data.metrics.available, 48);
+    });
+
+    // 3. Strict CORS rejects untrusted origins
+    await test("CORS rejects untrusted cross-origin requests", async () => {
+      const res = await request(port, 'GET', '/api/v1/health', null, {
+        Origin: 'https://evil-hacker.com'
+      });
+      assert.strictEqual(res.headers['access-control-allow-origin'], undefined);
+    });
+
+    // 4. Production Mode Attack (FOR UPDATE SKIP LOCKED) -> 0% Oversell Guarantee
+    await test("Production SKIP_LOCKED mode guarantees 0.00% oversell under 500 bots", async () => {
+      const res = await request(port, 'POST', '/api/v1/attack/launch', {
+        mode: 'SKIP_LOCKED',
+        botCount: 500
+      });
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.data.metrics.duplicateBookings, 0);
+      assert.strictEqual(res.body.data.metrics.oversellRate, "0.00%");
+      assert.strictEqual(res.body.data.metrics.deadlocks, 0);
+      assert.strictEqual(res.body.data.metrics.booked, 48); // All 48 seats booked cleanly
+    });
+
+    // 5. Reset Seats
+    await test("Reset endpoint cleanly restores all 48 seats to AVAILABLE", async () => {
+      const res = await request(port, 'POST', '/api/v1/seats/reset');
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.metrics.available, 48);
+      assert.strictEqual(res.body.metrics.booked, 0);
+    });
+
+    // 6. Naive Mode Attack -> Demonstrates Race Condition Overselling
+    await test("Naive Mode demonstrates race-condition oversell under concurrent load", async () => {
+      const res = await request(port, 'POST', '/api/v1/attack/launch', {
+        mode: 'NAIVE',
+        botCount: 100
+      });
+      assert.strictEqual(res.status, 200);
+      // Under naive concurrency, multiple bots book the same seats resulting in duplicate bookings
+      assert.ok(res.body.data.metrics.duplicateBookings > 0, "Expected duplicate bookings in naive mode");
+      assert.ok(parseFloat(res.body.data.metrics.oversellRate) > 0, "Expected oversell rate > 0% in naive mode");
+    });
+  } finally {
+    if (app.locals.rateLimiter) app.locals.rateLimiter.stop();
+    await new Promise(resolve => server.close(resolve));
+  }
+
+  console.log("\n============================================================");
+  const summary = passed === total ? "100% SUCCESS" : `${total - passed} FAILED`;
+  console.log(`🏁 TEST SUITE COMPLETED: ${passed}/${total} PASSED (${summary})`);
+  console.log("============================================================\n");
+
+  if (passed !== total) process.exit(1);
+}
+
+runTests().catch(err => {
+  console.error("Test runner crashed:", err);
+  process.exit(1);
+});

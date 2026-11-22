@@ -1,0 +1,16 @@
+services:
+  flash-seat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: flash_seat_engine
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - FORCE_HTTPS=false
+      - TRUST_PROXY=false
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true

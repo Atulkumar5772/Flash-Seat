@@ -1,0 +1,170 @@
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const path = require('path');
+
+const bookingController = require('./controllers/bookingController');
+const attackController = require('./controllers/attackController');
+const sseController = require('./controllers/sseController');
+const sweeperService = require('./services/sweeperService');
+const RateLimiter = require('./middleware/rateLimiter');
+const errorHandler = require('./middleware/errorHandler');
+
+function createApp(options = {}) {
+  const app = express();
+  const isTrustProxy = options.trustProxy ?? (process.env.TRUST_PROXY === 'true' || process.env.RENDER === 'true');
+  const useHttpsHeaders = options.forceHttps ?? (process.env.FORCE_HTTPS === 'true' || process.env.RENDER === 'true');
+  const allowedOriginsEnv = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  if (isTrustProxy) {
+    app.set('trust proxy', 1);
+  }
+
+  // Strict CSP: Styles and scripts strictly from 'self'
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", "data:"],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        ...(useHttpsHeaders ? { upgradeInsecureRequests: [] } : { upgradeInsecureRequests: null })
+      }
+    },
+    crossOriginEmbedderPolicy: false,
+    xContentTypeOptions: true,
+    xFrameOptions: { action: 'deny' },
+    hsts: useHttpsHeaders ? { maxAge: 31536000, includeSubDomains: true } : false
+  }));
+
+  // Strict CORS: never reflects arbitrary origins
+  app.use(cors((req, callback) => {
+    const origin = req.header('Origin');
+    if (!origin) return callback(null, { origin: false });
+
+    let isAllowed = false;
+    if (allowedOriginsEnv.length > 0) {
+      isAllowed = allowedOriginsEnv.includes(origin);
+    } else {
+      try {
+        const originUrl = new URL(origin);
+        const reqHost = req.get('host');
+        isAllowed = Boolean(reqHost && originUrl.host === reqHost);
+      } catch (_) {
+        isAllowed = false;
+      }
+    }
+
+    return callback(null, {
+      origin: isAllowed,
+      methods: ['GET', 'POST'],
+      allowedHeaders: ['Content-Type']
+    });
+  }));
+
+  app.use(express.json({ limit: '256kb' }));
+
+  // Rate Limiting on critical endpoints
+  const rateLimiter = options.rateLimiter || new RateLimiter(120, 60 * 1000);
+  app.locals.rateLimiter = rateLimiter;
+  app.use('/api/v1/attack', rateLimiter.middleware());
+
+  // API Routes
+  app.get('/api/v1/seats', bookingController.getSeats);
+  app.post('/api/v1/seats/:id/hold', bookingController.holdSeatManual);
+  app.post('/api/v1/seats/reset', bookingController.resetAll);
+  app.post('/api/v1/attack/launch', attackController.launchAttack);
+  app.get('/api/v1/telemetry/stream', (req, res) => sseController.handleStream(req, res));
+
+  // Healthcheck
+  app.get('/api/v1/health', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({
+      success: true,
+      data: {
+        service: "Flash-Seat Concurrency Engine",
+        status: "HEALTHY",
+        uptimeSeconds: Math.floor(process.uptime())
+      }
+    });
+  });
+
+  // Serve Frontend Static UI
+  const frontendPath = path.join(__dirname, '../../frontend/public');
+  app.use(express.static(frontendPath, {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      }
+    }
+  }));
+
+  // API 404 handler
+  app.use('/api', (req, res) => {
+    res.status(404).json({
+      success: false,
+      error: { code: "ENDPOINT_NOT_FOUND", message: "API endpoint not found." }
+    });
+  });
+
+  // Favicon 204
+  app.get('/favicon.ico', (req, res) => res.status(204).end());
+
+  // SPA fallback
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(frontendPath, 'index.html'));
+  });
+
+  // Global Error Handler
+  app.use(errorHandler);
+
+  return app;
+}
+
+if (require.main === module) {
+  const PORT = process.env.PORT || 4000;
+  const app = createApp();
+
+  sweeperService.start();
+
+  const server = app.listen(PORT, () => {
+    console.log(`====================================================`);
+    console.log(`🎟️  Flash-Seat Concurrency Engine running on port ${PORT}`);
+    console.log(`⚡ Dual-Mode: NAIVE vs SELECT ... FOR UPDATE SKIP LOCKED`);
+    console.log(`🏟️  48-Seat Stadium Matrix HUD: ACTIVE`);
+    console.log(`🌐 Live Dashboard: http://localhost:${PORT}`);
+    console.log(`====================================================`);
+  });
+
+  server.on('error', (err) => {
+    console.error(`❌ Server error: ${err.message}`);
+    sweeperService.stop();
+    process.exit(1);
+  });
+
+  let isClosing = false;
+  function shutdown(signal) {
+    if (isClosing) return;
+    isClosing = true;
+    console.log(`\nReceived ${signal}. Shutting down cleanly...`);
+    sweeperService.stop();
+    if (app.locals.rateLimiter) app.locals.rateLimiter.stop();
+    server.close(() => {
+      console.log("Flash-Seat engine stopped.");
+      process.exit(0);
+    });
+  }
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+module.exports = { createApp };

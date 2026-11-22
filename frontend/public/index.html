@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Flash-Seat — High-Concurrency Zero-Overselling Inventory Engine & SQL Transaction Visualizer">
+  <title>Flash-Seat — High-Concurrency SQL Engine</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+  <div class="window-frame">
+    <!-- TOP STATUS BAR -->
+    <header class="top-bar">
+      <div class="traffic-lights">
+        <span class="dot dot-red"></span>
+        <span class="dot dot-yellow"></span>
+        <span class="dot dot-green"></span>
+        <span class="file-crumb">db/innodb/row_lock_concurrency.sql &bull; <span id="mode-crumb" class="crumb-highlight">SKIP_LOCKED</span></span>
+      </div>
+      <div class="engine-badge">
+        <span>&bull; ZERO-OVERSELLING CONCURRENCY ENGINE</span>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace-grid">
+      <!-- LEFT PANE: CONTROLS & METRICS -->
+      <section class="left-pane" aria-label="System Dashboard">
+        <div>
+          <div class="category-tag">DATABASE INTERNALS &amp; CONCURRENCY</div>
+          <h1 class="app-title">Flash-Seat</h1>
+          <p class="app-desc">
+            High-Concurrency Zero-Overselling Inventory Engine &amp; SQL Transaction Visualizer solving extreme traffic race conditions without deadlocks.
+          </p>
+
+          <!-- 4 METRIC TILES -->
+          <div class="metric-grid">
+            <div class="metric-card">
+              <div id="metric-oversell" class="metric-val">0.00%</div>
+              <div class="metric-lbl">OVERSELL RATE (ZERO DUPLICATE)</div>
+            </div>
+            <div class="metric-card">
+              <div id="metric-deadlocks" class="metric-val">0 Found</div>
+              <div class="metric-lbl">DEADLOCKS (ERR 1213)</div>
+            </div>
+            <div class="metric-card">
+              <div id="metric-latency" class="metric-val">&lt; 1.2 ms</div>
+              <div class="metric-lbl">ROW LOCK CONTENTION</div>
+            </div>
+            <div class="metric-card">
+              <div id="metric-bots" class="metric-val">500 Bots</div>
+              <div class="metric-lbl">TESTED STRESS LOAD</div>
+            </div>
+          </div>
+
+          <!-- CONTROLS -->
+          <div class="controls-panel">
+            <span class="control-label">Concurrency Control Engine Mode</span>
+            <div class="mode-selector">
+              <button id="btn-mode-prod" class="mode-btn active-prod" type="button">
+                🛡️ Production (SKIP LOCKED)
+              </button>
+              <button id="btn-mode-naive" class="mode-btn" type="button">
+                💥 Naive SQL (No Locks)
+              </button>
+            </div>
+
+            <div class="action-row">
+              <button id="btn-launch" class="btn btn-attack" type="button">
+                <span>🚀 Launch 500 Bots Attack</span>
+              </button>
+              <button id="btn-reset" class="btn btn-reset" type="button">
+                <span>🔄 Reset Seats</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TECH PILLS -->
+        <div class="pills-container">
+          <span class="tech-pill">MySQL 8.0 InnoDB</span>
+          <span class="tech-pill">SELECT FOR UPDATE SKIP LOCKED</span>
+          <span class="tech-pill">Node.js Workers</span>
+          <span class="tech-pill">SSE Real-Time Stream</span>
+          <span class="tech-pill">Pessimistic Locking</span>
+        </div>
+      </section>
+
+      <!-- RIGHT PANE: STADIUM MATRIX & SQL TERMINAL -->
+      <section class="right-pane" aria-label="Stadium Inventory HUD">
+        <div class="stadium-card">
+          <div class="stadium-header">
+            <div class="stadium-title">
+              <span>🏟️ STADIUM INVENTORY HUD (500 CONCURRENT BOTS)</span>
+            </div>
+            <div class="legend-group">
+              <span class="legend-item"><span class="legend-dot-avail">&bull;</span> Available</span>
+              <span class="legend-item"><span class="legend-dot-held">&bull;</span> Held (TTL 8m)</span>
+              <span class="legend-item"><span class="legend-dot-booked">&bull;</span> Booked</span>
+            </div>
+          </div>
+
+          <!-- 48 SEAT MATRIX (A1 to D12) -->
+          <div id="seat-matrix" class="seat-matrix">
+            <!-- Dynamically populated via app.js -->
+          </div>
+
+          <!-- LIVE SQL TERMINAL -->
+          <div class="terminal-block">
+            <span class="terminal-header">-- INNODB CONCURRENCY PIPELINE (LIVE SQL STREAM)</span>
+            <div id="terminal-content">
+              <div class="sql-line"><span class="sql-thread">[SYSTEM]</span> <span class="sql-lock">Connecting to Live InnoDB Telemetry Pipe...</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
