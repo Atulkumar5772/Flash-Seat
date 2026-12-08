@@ -117,6 +117,24 @@ async function runTests() {
       assert.ok(res.body.data.metrics.duplicateBookings > 0, "Expected duplicate bookings in naive mode");
       assert.ok(parseFloat(res.body.data.metrics.oversellRate) > 0, "Expected oversell rate > 0% in naive mode");
     });
+
+    // 7. SQL Analytics & Oversell Forensics (Window Functions + HAVING COUNT > 1)
+    await test("SQL Analytics endpoint returns tier breakdown and HAVING > 1 oversell forensics", async () => {
+      const res = await request(port, 'GET', '/api/v1/analytics');
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.data.tierBreakdown.length, 3);
+      assert.ok(res.body.data.summary.totalRevenue > 0);
+      assert.ok(res.body.data.oversellForensics.length > 0, "Expected oversell forensic entries after Naive attack");
+    });
+
+    // 8. EXPLAIN ANALYZE Composite Index Benchmark
+    await test("EXPLAIN benchmark compares Full Table Scan (ALL) vs Composite B-Tree Index (ref)", async () => {
+      const res = await request(port, 'GET', '/api/v1/analytics/explain');
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.data.unindexed.accessType, "ALL (Full Table Scan)");
+      assert.strictEqual(res.body.data.indexed.keyUsed, "idx_seat_status_lookup (event_id, status, tier)");
+      assert.ok(res.body.data.unindexed.rowsExaminedPerQuery > res.body.data.indexed.rowsExaminedPerQuery);
+    });
   } finally {
     if (app.locals.rateLimiter) app.locals.rateLimiter.stop();
     await new Promise(resolve => server.close(resolve));

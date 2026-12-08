@@ -5,6 +5,7 @@ const path = require('path');
 
 const bookingController = require('./controllers/bookingController');
 const attackController = require('./controllers/attackController');
+const analyticsController = require('./controllers/analyticsController');
 const sseController = require('./controllers/sseController');
 const sweeperService = require('./services/sweeperService');
 const RateLimiter = require('./middleware/rateLimiter');
@@ -82,6 +83,8 @@ function createApp(options = {}) {
   app.post('/api/v1/seats/:id/hold', bookingController.holdSeatManual);
   app.post('/api/v1/seats/reset', bookingController.resetAll);
   app.post('/api/v1/attack/launch', attackController.launchAttack);
+  app.get('/api/v1/analytics', analyticsController.getAnalytics);
+  app.get('/api/v1/analytics/explain', analyticsController.getExplainBenchmark);
   app.get('/api/v1/telemetry/stream', (req, res) => sseController.handleStream(req, res));
 
   // Healthcheck

@@ -93,41 +93,118 @@
       <!-- RIGHT STADIUM DISPLAY HUD -->
       <section class="stadium-stage" aria-label="Stadium Inventory HUD">
         <div class="stadium-hud-box">
-          <div class="hud-top-meta">
-            <div class="hud-headline">
-              <span>🏟️ STADIUM INVENTORY HUD (500 CONCURRENT BOTS)</span>
+          <!-- HUD TAB SWITCHER -->
+          <div class="hud-tabs" role="tablist">
+            <button id="tab-matrix" class="hud-tab-btn active" type="button" role="tab">🏟️ Stadium Matrix</button>
+            <button id="tab-analytics" class="hud-tab-btn" type="button" role="tab">📊 SQL Analytics</button>
+            <button id="tab-explain" class="hud-tab-btn" type="button" role="tab">⚡ EXPLAIN Plan</button>
+          </div>
+
+          <!-- TAB 1: STADIUM MATRIX + LIVE SQL PIPELINE -->
+          <div id="panel-matrix">
+            <div class="hud-top-meta">
+              <div class="hud-headline">
+                <span>🏟️ STADIUM INVENTORY HUD (500 CONCURRENT BOTS)</span>
+              </div>
+              <div class="hud-legend">
+                <span class="leg-dot"><span class="dot-avail">&bull;</span> Available</span>
+                <span class="leg-dot"><span class="dot-held">&bull;</span> Held (TTL 8m)</span>
+                <span class="leg-dot"><span class="dot-booked">&bull;</span> Booked</span>
+              </div>
             </div>
-            <div class="hud-legend">
-              <span class="leg-dot"><span class="dot-avail">&bull;</span> Available</span>
-              <span class="leg-dot"><span class="dot-held">&bull;</span> Held (TTL 8m)</span>
-              <span class="leg-dot"><span class="dot-booked">&bull;</span> Booked</span>
+
+            <!-- 48 STADIUM SEATS (A1 to D12) -->
+            <div id="stadium-grid" class="stadium-matrix-grid">
+              <!-- Dynamically populated via app.js -->
+            </div>
+
+            <!-- INNODB CONCURRENCY PIPELINE CODE / TELEMETRY VIEW -->
+            <div class="sql-pipeline-panel">
+              <span class="sql-pipeline-header">-- INNODB CONCURRENCY PIPELINE (ATOMIC TRANSACTION)</span>
+              <div id="code-stream" class="code-stream-view">
+                <div class="sql-log-line"><span class="c-kw">START TRANSACTION;</span></div>
+                <div class="sql-log-line">
+                  <span class="c-kw">SELECT</span> seat_id, tier, price <span class="c-kw">FROM</span> event_seats
+                </div>
+                <div class="sql-log-line">
+                  &nbsp;&nbsp;<span class="c-kw">WHERE</span> status = <span class="c-str">'AVAILABLE'</span> <span class="c-kw">AND</span> section_id = <span class="c-num">4</span>
+                </div>
+                <div class="sql-log-line">
+                  &nbsp;&nbsp;<span class="c-kw">FOR UPDATE SKIP LOCKED LIMIT</span> <span class="c-num">1</span>;
+                </div>
+                <div class="sql-log-line">
+                  <span class="c-kw">UPDATE</span> event_seats <span class="c-kw">SET</span> status = <span class="c-str">'HELD'</span>, held_expires_at = <span class="c-kw">NOW()</span> + <span class="c-kw">INTERVAL</span> <span class="c-num">8 MINUTE</span> <span class="c-kw">WHERE</span> seat_id = <span class="c-num">42</span>;
+                </div>
+                <div class="sql-log-line">
+                  <span class="c-kw">COMMIT;</span> <span class="c-cmt">-- Lock released in 0.82ms. ZERO queue block.</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          <!-- 48 STADIUM SEATS (A1 to D12) -->
-          <div id="stadium-grid" class="stadium-matrix-grid">
-            <!-- Dynamically populated via app.js -->
+          <!-- TAB 2: SQL ANALYTICS (WINDOW FUNCTIONS & FORENSICS) -->
+          <div id="panel-analytics" class="hidden">
+            <div class="analytics-summary-bar">
+              <div class="a-stat">
+                <div id="a-total-rev" class="a-stat-val">₹0</div>
+                <div class="a-stat-lbl">Total Confirmed Revenue</div>
+              </div>
+              <div class="a-stat">
+                <div id="a-total-bookings" class="a-stat-val">0</div>
+                <div class="a-stat-lbl">Total Bookings Rows</div>
+              </div>
+              <div class="a-stat">
+                <div id="a-oversold-seats" class="a-stat-val">0</div>
+                <div class="a-stat-lbl">Oversold Seats (HAVING &gt; 1)</div>
+              </div>
+            </div>
+
+            <div class="analytics-table-wrap">
+              <table class="analytics-table">
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Tier</th>
+                    <th>Booked / Total</th>
+                    <th>Occupancy %</th>
+                    <th>Revenue</th>
+                    <th>Share %</th>
+                  </tr>
+                </thead>
+                <tbody id="analytics-tier-body"></tbody>
+              </table>
+            </div>
+
+            <span class="sql-pipeline-header">-- FORENSIC AUDIT: GROUP BY seat_id HAVING COUNT(id) &gt; 1</span>
+            <div id="forensic-list" class="forensic-box">
+              <div class="forensic-clean">✅ 0 duplicate seat collisions detected.</div>
+            </div>
           </div>
 
-          <!-- INNODB CONCURRENCY PIPELINE CODE / TELEMETRY VIEW -->
-          <div class="sql-pipeline-panel">
-            <span class="sql-pipeline-header">-- INNODB CONCURRENCY PIPELINE (ATOMIC TRANSACTION)</span>
-            <div id="code-stream" class="code-stream-view">
-              <div class="sql-log-line"><span class="c-kw">START TRANSACTION;</span></div>
-              <div class="sql-log-line">
-                <span class="c-kw">SELECT</span> seat_id, tier, price <span class="c-kw">FROM</span> event_seats
+          <!-- TAB 3: EXPLAIN ANALYZE (COMPOSITE INDEX BENCHMARK) -->
+          <div id="panel-explain" class="hidden">
+            <div class="explain-header-row">
+              <span id="explain-speedup" class="explain-speedup-badge">Speedup: --x Faster</span>
+              <button id="btn-run-explain" class="btn-benchmark" type="button">⚡ Run 10k-Row Benchmark</button>
+            </div>
+
+            <div class="explain-grid">
+              <div class="explain-card explain-card-bad">
+                <div class="explain-title-bad">❌ Before Index (Full Table Scan)</div>
+                <div class="explain-kv">Access Type: <strong id="ex-bad-type">ALL</strong></div>
+                <div class="explain-kv">Key Used: <strong id="ex-bad-key">NULL</strong></div>
+                <div class="explain-kv">Rows Examined: <strong id="ex-bad-rows">--</strong></div>
+                <div class="explain-kv">Avg Latency: <strong id="ex-bad-ms">-- ms</strong></div>
+                <div id="ex-bad-plan" class="explain-tree">--</div>
               </div>
-              <div class="sql-log-line">
-                &nbsp;&nbsp;<span class="c-kw">WHERE</span> status = <span class="c-str">'AVAILABLE'</span> <span class="c-kw">AND</span> section_id = <span class="c-num">4</span>
-              </div>
-              <div class="sql-log-line">
-                &nbsp;&nbsp;<span class="c-kw">FOR UPDATE SKIP LOCKED LIMIT</span> <span class="c-num">1</span>;
-              </div>
-              <div class="sql-log-line">
-                <span class="c-kw">UPDATE</span> event_seats <span class="c-kw">SET</span> status = <span class="c-str">'HELD'</span>, held_expires_at = <span class="c-kw">NOW()</span> + <span class="c-kw">INTERVAL</span> <span class="c-num">8 MINUTE</span> <span class="c-kw">WHERE</span> seat_id = <span class="c-num">42</span>;
-              </div>
-              <div class="sql-log-line">
-                <span class="c-kw">COMMIT;</span> <span class="c-cmt">-- Lock released in 0.82ms. ZERO queue block.</span>
+
+              <div class="explain-card explain-card-good">
+                <div class="explain-title-good">✅ After Composite B-Tree Index</div>
+                <div class="explain-kv">Access Type: <strong id="ex-good-type">ref</strong></div>
+                <div class="explain-kv">Key Used: <strong id="ex-good-key">idx_seat_status_lookup</strong></div>
+                <div class="explain-kv">Rows Examined: <strong id="ex-good-rows">--</strong></div>
+                <div class="explain-kv">Avg Latency: <strong id="ex-good-ms">-- ms</strong></div>
+                <div id="ex-good-plan" class="explain-tree">--</div>
               </div>
             </div>
           </div>

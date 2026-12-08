@@ -81,7 +81,11 @@ class DatabaseAdapter extends EventEmitter {
   }
 
   getSeats() {
-    return this.seats.map(s => ({ ...s }));
+    const counts = {};
+    for (const b of this.bookings) {
+      counts[b.seatId] = (counts[b.seatId] || 0) + 1;
+    }
+    return this.seats.map(s => ({ ...s, bookingCount: counts[s.id] || 0 }));
   }
 
   getMetrics() {

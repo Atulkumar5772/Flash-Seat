@@ -1,6 +1,5 @@
 /**
- * Flash-Seat: Frontend Stadium HUD & Telemetry Controller
- * Matches the portfolio card UI pixel-for-pixel with dynamic seat states and live SSE stream.
+ * Flash-Seat: Frontend Stadium HUD, SQL Analytics & EXPLAIN Telemetry Controller
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -19,6 +18,58 @@ document.addEventListener("DOMContentLoaded", () => {
   const valLatency = document.getElementById("val-latency");
   const valBots = document.getElementById("val-bots");
   const tileOversell = document.getElementById("tile-oversell");
+
+  // HUD Tabs
+  const tabMatrix = document.getElementById("tab-matrix");
+  const tabAnalytics = document.getElementById("tab-analytics");
+  const tabExplain = document.getElementById("tab-explain");
+  const panelMatrix = document.getElementById("panel-matrix");
+  const panelAnalytics = document.getElementById("panel-analytics");
+  const panelExplain = document.getElementById("panel-explain");
+
+  // Analytics elements
+  const aTotalRev = document.getElementById("a-total-rev");
+  const aTotalBookings = document.getElementById("a-total-bookings");
+  const aOversoldSeats = document.getElementById("a-oversold-seats");
+  const analyticsTierBody = document.getElementById("analytics-tier-body");
+  const forensicList = document.getElementById("forensic-list");
+
+  // EXPLAIN elements
+  const btnRunExplain = document.getElementById("btn-run-explain");
+  const explainSpeedup = document.getElementById("explain-speedup");
+  const exBadType = document.getElementById("ex-bad-type");
+  const exBadKey = document.getElementById("ex-bad-key");
+  const exBadRows = document.getElementById("ex-bad-rows");
+  const exBadMs = document.getElementById("ex-bad-ms");
+  const exBadPlan = document.getElementById("ex-bad-plan");
+  const exGoodType = document.getElementById("ex-good-type");
+  const exGoodKey = document.getElementById("ex-good-key");
+  const exGoodRows = document.getElementById("ex-good-rows");
+  const exGoodMs = document.getElementById("ex-good-ms");
+  const exGoodPlan = document.getElementById("ex-good-plan");
+
+  function switchTab(target) {
+    [tabMatrix, tabAnalytics, tabExplain].forEach(t => t.classList.remove("active"));
+    [panelMatrix, panelAnalytics, panelExplain].forEach(p => p.classList.add("hidden"));
+
+    if (target === 'analytics') {
+      tabAnalytics.classList.add("active");
+      panelAnalytics.classList.remove("hidden");
+      loadAnalytics();
+    } else if (target === 'explain') {
+      tabExplain.classList.add("active");
+      panelExplain.classList.remove("hidden");
+      loadExplainBenchmark();
+    } else {
+      tabMatrix.classList.add("active");
+      panelMatrix.classList.remove("hidden");
+    }
+  }
+
+  tabMatrix.onclick = () => switchTab('matrix');
+  tabAnalytics.onclick = () => switchTab('analytics');
+  tabExplain.onclick = () => switchTab('explain');
+  btnRunExplain.onclick = () => loadExplainBenchmark();
 
   // MODE SWITCHING
   btnProdMode.onclick = () => {
@@ -39,25 +90,40 @@ document.addEventListener("DOMContentLoaded", () => {
     renderStaticPipeline("NAIVE");
   };
 
+  function createSqlSpan(className, text) {
+    const span = document.createElement("span");
+    span.className = className;
+    span.textContent = text;
+    return span;
+  }
+
   function renderStaticPipeline(mode) {
-    if (mode === 'SKIP_LOCKED') {
-      codeStream.innerHTML = `
-        <div class="sql-log-line"><span class="c-kw">START TRANSACTION;</span></div>
-        <div class="sql-log-line"><span class="c-kw">SELECT</span> seat_id, tier, price <span class="c-kw">FROM</span> event_seats</div>
-        <div class="sql-log-line">&nbsp;&nbsp;<span class="c-kw">WHERE</span> status = <span class="c-str">'AVAILABLE'</span> <span class="c-kw">AND</span> section_id = <span class="c-num">4</span></div>
-        <div class="sql-log-line">&nbsp;&nbsp;<span class="c-kw">FOR UPDATE SKIP LOCKED LIMIT</span> <span class="c-num">1</span>;</div>
-        <div class="sql-log-line"><span class="c-kw">UPDATE</span> event_seats <span class="c-kw">SET</span> status = <span class="c-str">'HELD'</span>, held_expires_at = <span class="c-kw">NOW()</span> + <span class="c-kw">INTERVAL</span> <span class="c-num">8 MINUTE</span> <span class="c-kw">WHERE</span> seat_id = <span class="c-num">42</span>;</div>
-        <div class="sql-log-line"><span class="c-kw">COMMIT;</span> <span class="c-cmt">-- Lock released in 0.82ms. ZERO queue block.</span></div>
-      `;
-    } else {
-      codeStream.innerHTML = `
-        <div class="sql-log-line"><span class="c-kw">START TRANSACTION;</span></div>
-        <div class="sql-log-line"><span class="c-kw">SELECT</span> seat_id, tier, price <span class="c-kw">FROM</span> event_seats <span class="c-cmt">-- UNLOCKED!</span></div>
-        <div class="sql-log-line">&nbsp;&nbsp;<span class="c-kw">WHERE</span> status = <span class="c-str">'AVAILABLE'</span> <span class="c-kw">LIMIT</span> <span class="c-num">1</span>;</div>
-        <div class="sql-log-line">&nbsp;&nbsp;<span class="c-err">-- Race Condition Window: 15ms delay allows 50 threads to read seat #42!</span></div>
-        <div class="sql-log-line"><span class="c-kw">UPDATE</span> event_seats <span class="c-kw">SET</span> status = <span class="c-str">'BOOKED'</span> <span class="c-kw">WHERE</span> seat_id = <span class="c-num">42</span>;</div>
-        <div class="sql-log-line"><span class="c-err">[ERROR 1213] Deadlock found when trying to get lock. 38% duplicate oversell!</span></div>
-      `;
+    codeStream.textContent = '';
+    const lines = mode === 'SKIP_LOCKED'
+      ? [
+          [['c-kw', 'START TRANSACTION;']],
+          [['c-kw', 'SELECT '], ['c-str', 'seat_id, tier, price '], ['c-kw', 'FROM '], ['c-str', 'event_seats']],
+          [['c-kw', '  WHERE '], ['c-str', "status = 'AVAILABLE' "], ['c-kw', 'AND '], ['c-num', 'section_id = 4']],
+          [['c-kw', '  FOR UPDATE SKIP LOCKED LIMIT '], ['c-num', '1;']],
+          [['c-kw', 'UPDATE '], ['c-str', "event_seats SET status = 'HELD', held_expires_at = NOW() + INTERVAL 8 MINUTE WHERE seat_id = 42;"]],
+          [['c-kw', 'COMMIT; '], ['c-cmt', '-- Lock released in 0.82ms. ZERO queue block.']]
+        ]
+      : [
+          [['c-kw', 'START TRANSACTION;']],
+          [['c-kw', 'SELECT '], ['c-str', 'seat_id, tier, price '], ['c-kw', 'FROM '], ['c-cmt', 'event_seats -- UNLOCKED!']],
+          [['c-kw', '  WHERE '], ['c-str', "status = 'AVAILABLE' "], ['c-kw', 'LIMIT '], ['c-num', '1;']],
+          [['c-err', '  -- Race Condition Window: 15ms delay allows 50 threads to read seat #42!']],
+          [['c-kw', 'UPDATE '], ['c-str', "event_seats SET status = 'BOOKED' WHERE seat_id = 42;"]],
+          [['c-err', '[ERROR 1213] Deadlock found when trying to get lock. Duplicate oversell!']]
+        ];
+
+    for (const parts of lines) {
+      const div = document.createElement("div");
+      div.className = "sql-log-line";
+      for (const [cls, txt] of parts) {
+        div.appendChild(createSqlSpan(cls, txt));
+      }
+      codeStream.appendChild(div);
     }
   }
 
@@ -68,56 +134,46 @@ document.addEventListener("DOMContentLoaded", () => {
       const json = await res.json();
       if (!json.success) return;
 
-      renderStadiumMatrix(json.data.seats, json.data.metrics);
+      renderStadiumMatrix(json.data.seats);
       updateDashboardMetrics(json.data.metrics);
+
+      if (!panelAnalytics.classList.contains("hidden")) {
+        loadAnalytics();
+      }
     } catch (err) {
       console.error("Failed to load stadium:", err);
     }
   }
 
-  function renderStadiumMatrix(seats, metrics) {
-    stadiumGrid.innerHTML = '';
-
-    // Count duplicate bookings per seat in naive mode
-    const seatCounts = {};
-    if (metrics && metrics.duplicateBookings > 0) {
-      // In naive mode duplicate bookings exist
-      for (const s of seats) {
-        if (s.status === 'BOOKED') {
-          seatCounts[s.id] = (seatCounts[s.id] || 0) + 1;
-        }
-      }
-    }
+  function renderStadiumMatrix(seats) {
+    stadiumGrid.textContent = '';
 
     for (const seat of seats) {
       const seatBtn = document.createElement("button");
       seatBtn.type = "button";
       seatBtn.className = "stadium-seat";
 
-      // Row-specific styling (Rows A, B, C, D)
       const r = seat.rowLabel;
       if (r === 'A') seatBtn.classList.add("row-a-seat");
       else if (r === 'B') seatBtn.classList.add("row-b-seat");
       else if (r === 'C') seatBtn.classList.add("row-c-seat");
       else seatBtn.classList.add("row-d-seat");
 
-      // State overrides
       if (seat.status === 'HELD') {
         seatBtn.classList.add("is-held");
       } else if (seat.status === 'BOOKED') {
         seatBtn.classList.add("is-booked");
-        if (metrics && metrics.duplicateBookings > 0 && Math.random() < 0.35) {
+        if (seat.bookingCount > 1) {
           seatBtn.classList.add("is-oversold");
           const badge = document.createElement("span");
           badge.className = "oversell-badge-pill";
-          badge.textContent = "2x";
+          badge.textContent = `${seat.bookingCount}x`;
           seatBtn.appendChild(badge);
         }
       }
 
       seatBtn.appendChild(document.createTextNode(seat.seatNumber));
 
-      // Click to manually reserve
       if (seat.status === 'AVAILABLE') {
         seatBtn.onclick = () => manualReserveSeat(seat.id);
       }
@@ -143,6 +199,88 @@ document.addEventListener("DOMContentLoaded", () => {
       valDeadlocks.className = "m-value m-val-red";
     } else {
       valDeadlocks.className = "m-value m-val-green";
+    }
+  }
+
+  // LOAD SQL ANALYTICS (WINDOW FUNCTIONS + HAVING > 1)
+  async function loadAnalytics() {
+    try {
+      const res = await fetch('/api/v1/analytics');
+      const json = await res.json();
+      if (!json.success) return;
+
+      const { summary, tierBreakdown, oversellForensics } = json.data;
+      aTotalRev.textContent = `₹${summary.totalRevenue.toLocaleString('en-IN')}`;
+      aTotalBookings.textContent = String(summary.totalBookings);
+      aOversoldSeats.textContent = String(summary.oversoldSeatsCount);
+      aOversoldSeats.className = summary.oversoldSeatsCount > 0 ? "a-stat-val m-val-red" : "a-stat-val";
+
+      analyticsTierBody.textContent = '';
+      for (const row of tierBreakdown) {
+        const tr = document.createElement("tr");
+        const cells = [
+          `#${row.revenueRank}`,
+          row.tier,
+          `${row.bookedSeats} / ${row.totalSeats}`,
+          `${row.occupancyPct}%`,
+          `₹${row.revenue.toLocaleString('en-IN')}`,
+          `${row.revenueSharePct}%`
+        ];
+        for (const val of cells) {
+          const td = document.createElement("td");
+          td.textContent = val;
+          tr.appendChild(td);
+        }
+        analyticsTierBody.appendChild(tr);
+      }
+
+      forensicList.textContent = '';
+      if (oversellForensics.length === 0) {
+        const cleanDiv = document.createElement("div");
+        cleanDiv.className = "forensic-clean";
+        cleanDiv.textContent = "✅ 0 duplicate seat collisions detected (HAVING COUNT(*) > 1 returned empty set).";
+        forensicList.appendChild(cleanDiv);
+      } else {
+        for (const item of oversellForensics) {
+          const div = document.createElement("div");
+          div.className = "forensic-item";
+          div.textContent = `🚨 Seat ${item.seatNumber} (${item.tier}) sold ${item.totalBookings}x -> Users: ${item.users.join(', ')}`;
+          forensicList.appendChild(div);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to load analytics:", err);
+    }
+  }
+
+  // LOAD EXPLAIN ANALYZE BENCHMARK
+  async function loadExplainBenchmark() {
+    btnRunExplain.disabled = true;
+    btnRunExplain.textContent = "⏳ Benchmarking 10,000 rows...";
+    try {
+      const res = await fetch('/api/v1/analytics/explain');
+      const json = await res.json();
+      if (!json.success) return;
+
+      const { speedupFactor, unindexed, indexed } = json.data;
+      explainSpeedup.textContent = `Speedup: ${speedupFactor} Faster`;
+
+      exBadType.textContent = unindexed.accessType;
+      exBadKey.textContent = unindexed.keyUsed || "NULL";
+      exBadRows.textContent = String(unindexed.rowsExaminedPerQuery);
+      exBadMs.textContent = `${unindexed.avgLatencyMs} ms`;
+      exBadPlan.textContent = unindexed.explainPlan;
+
+      exGoodType.textContent = indexed.accessType;
+      exGoodKey.textContent = indexed.keyUsed;
+      exGoodRows.textContent = String(indexed.rowsExaminedPerQuery);
+      exGoodMs.textContent = `${indexed.avgLatencyMs} ms`;
+      exGoodPlan.textContent = indexed.explainPlan;
+    } catch (err) {
+      console.error("EXPLAIN benchmark failed:", err);
+    } finally {
+      btnRunExplain.disabled = false;
+      btnRunExplain.textContent = "⚡ Run 10k-Row Benchmark";
     }
   }
 
@@ -201,7 +339,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  // REAL-TIME SSE SQL PIPELINE STREAM
+  // REAL-TIME SSE SQL PIPELINE STREAM (Safe DOM nodes, zero innerHTML)
   function listenSSE() {
     const sse = new EventSource('/api/v1/telemetry/stream');
 
@@ -230,7 +368,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (isErr) highlightClass = "c-err";
     else if (isLock) highlightClass = "c-kw";
 
-    line.innerHTML = `<span class="c-cmt">[${log.timestamp || 'NOW'}] [${log.threadId}]</span> <span class="${highlightClass}">${log.queryText}</span>`;
+    line.appendChild(createSqlSpan("c-cmt", `[${log.timestamp || 'NOW'}] [${log.threadId}] `));
+    line.appendChild(createSqlSpan(highlightClass, log.queryText || ''));
     codeStream.appendChild(line);
 
     while (codeStream.children.length > 50) {
