@@ -698,7 +698,7 @@ body {
   border: 1px solid var(--red-border);
   border-bottom: 3px solid var(--red);
   color: #fca5a5;
-  cursor: default;
+  cursor: pointer;
 }
 
 .seat-oversold {
@@ -707,6 +707,7 @@ body {
   border-bottom: 3px solid #ffffff;
   color: #ffffff;
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.65);
+  cursor: pointer;
 }
 
 .dup-badge {
@@ -844,8 +845,19 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   gap: 8px;
+}
+
+.explain-query-note {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+  background: #06080d;
+  border: 1px solid var(--border-subtle);
+  padding: 6px 10px;
+  border-radius: 6px;
 }
 
 .speed-badge {

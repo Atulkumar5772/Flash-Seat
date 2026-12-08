@@ -39,7 +39,7 @@
         <div class="stat-lbl">SQL Deadlocks</div>
       </div>
       <div class="stat-card">
-        <div id="val-latency" class="stat-val is-blue">&lt; 1.2 ms</div>
+        <div id="val-latency" class="stat-val is-blue">-- ms</div>
         <div class="stat-lbl">Avg Query Time</div>
       </div>
     </section>
@@ -86,15 +86,10 @@
             Safe Mode: Uses FOR UPDATE SKIP LOCKED. Concurrent users never get the same seat.
           </p>
 
-          <span class="box-heading">2. Test Concurrent Users</span>
-          <div class="sim-count-row">
-            <button class="sim-count-btn" data-count="50" type="button">50 Users</button>
-            <button class="sim-count-btn" data-count="200" type="button">200 Users</button>
-            <button class="sim-count-btn active" data-count="500" type="button">500 Users</button>
-          </div>
+          <span class="box-heading">2. Test High Traffic</span>
           <div class="action-buttons">
             <button id="btn-launch-sim" class="btn-primary" type="button">
-              👥 Simulate 500 Users Booking
+              👥 Simulate 500 Concurrent Users
             </button>
             <button id="btn-reset-seats" class="btn-secondary" type="button">
               🔄 Reset All 48 Seats
@@ -121,15 +116,6 @@
 
         <!-- TAB 1: LIVE SEATS + SQL STREAM -->
         <div id="panel-seats">
-          <div class="tier-filter-bar">
-            <div class="filter-pills">
-              <button class="filter-pill active" data-tier="ALL" type="button">All Tiers</button>
-              <button class="filter-pill" data-tier="VIP" type="button">VIP (₹5,000)</button>
-              <button class="filter-pill" data-tier="PREMIUM" type="button">Premium (₹3,500)</button>
-              <button class="filter-pill" data-tier="STANDARD" type="button">Standard (₹1.5k–1.8k)</button>
-            </div>
-          </div>
-
           <div class="stage-screen">STAGE / SCREEN THIS WAY</div>
 
           <div id="stadium-rows" class="seat-rows-wrap">
@@ -139,7 +125,6 @@
           <div class="sql-box">
             <div class="sql-box-head">
               <span class="sql-box-title">LIVE SQL TRANSACTION LOG</span>
-              <button id="btn-copy-sql" class="btn-small" type="button">📋 Copy SQL</button>
             </div>
             <div id="sql-stream" class="sql-stream"></div>
           </div>
@@ -191,7 +176,10 @@
 
           <div class="explain-head">
             <span id="speed-badge" class="speed-badge">Index Speedup: --</span>
-            <button id="btn-run-explain" class="btn-small" type="button">⚡ Run Index Speed Test (10k Rows)</button>
+            <button id="btn-run-explain" class="btn-small" type="button">⚡ Re-run Index Test (10k Rows)</button>
+          </div>
+          <div class="explain-query-note">
+            Query: <code>SELECT id FROM seats WHERE event_id = 1 AND status = 'AVAILABLE' AND tier = 'PREMIUM' LIMIT 1</code>
           </div>
 
           <div class="explain-grid">

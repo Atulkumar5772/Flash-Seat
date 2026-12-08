@@ -4,8 +4,6 @@
 
 document.addEventListener("DOMContentLoaded", () => {
   let activeMode = 'SKIP_LOCKED';
-  let simBotCount = 500;
-  let activeTierFilter = 'ALL';
   let cachedSeats = [];
   let timerInterval = null;
   let toastTimeout = null;
@@ -29,11 +27,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnProdMode = document.getElementById("btn-prod-mode");
   const btnNaiveMode = document.getElementById("btn-naive-mode");
   const modeHint = document.getElementById("mode-hint");
-  const simCountBtns = document.querySelectorAll(".sim-count-btn");
-  const filterPills = document.querySelectorAll(".filter-pill");
   const btnLaunchSim = document.getElementById("btn-launch-sim");
   const btnResetSeats = document.getElementById("btn-reset-seats");
-  const btnCopySql = document.getElementById("btn-copy-sql");
 
   // Tabs
   const tabSeats = document.getElementById("tab-seats");
@@ -128,40 +123,6 @@ document.addEventListener("DOMContentLoaded", () => {
   btnProdMode.onclick = () => setMode('SKIP_LOCKED');
   btnNaiveMode.onclick = () => setMode('NAIVE');
 
-  // Sim user count selector
-  simCountBtns.forEach(btn => {
-    btn.onclick = () => {
-      simCountBtns.forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      simBotCount = Number(btn.dataset.count) || 500;
-      btnLaunchSim.textContent = `👥 Simulate ${simBotCount} Users Booking`;
-    };
-  });
-
-  // Tier filter pills
-  filterPills.forEach(pill => {
-    pill.onclick = () => {
-      filterPills.forEach(p => p.classList.remove("active"));
-      pill.classList.add("active");
-      activeTierFilter = pill.dataset.tier || 'ALL';
-      renderRows(cachedSeats);
-    };
-  });
-
-  // Copy SQL button
-  btnCopySql.onclick = async () => {
-    const text = Array.from(sqlStream.querySelectorAll('.sql-line'))
-      .map(el => el.textContent)
-      .join('\n');
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-        btnCopySql.textContent = "✅ Copied!";
-        setTimeout(() => { btnCopySql.textContent = "📋 Copy SQL"; }, 2000);
-      }
-    } catch (_) {}
-  };
-
   function renderDefaultSql(mode) {
     sqlStream.textContent = '';
     const lines = mode === 'SKIP_LOCKED'
@@ -239,10 +200,6 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.className = "seat-btn";
         btn.textContent = seat.seatNumber;
 
-        if (activeTierFilter !== 'ALL' && seat.tier !== activeTierFilter) {
-          btn.classList.add("seat-dimmed");
-        }
-
         if (seat.status === 'AVAILABLE') {
           btn.classList.add("seat-avail");
           btn.title = `${seat.seatNumber} (${seat.tier} ₹${seat.price}) — Click to Select`;
@@ -258,9 +215,11 @@ document.addEventListener("DOMContentLoaded", () => {
           badge.className = "dup-badge";
           badge.textContent = `${seat.bookingCount}x`;
           btn.appendChild(badge);
+          btn.onclick = () => showToast(`🚨 Seat ${seat.seatNumber} was double-booked ${seat.bookingCount} times! Check SQL Report for details.`, true);
         } else {
           btn.classList.add("seat-booked");
-          btn.title = `${seat.seatNumber} — Booked`;
+          btn.title = `${seat.seatNumber} — Booked by ${seat.heldByUserId || 'user'}`;
+          btn.onclick = () => showToast(`🎫 Seat ${seat.seatNumber} (${seat.tier} · ₹${seat.price}) is booked by ${seat.heldByUserId || 'user'}.`);
         }
 
         rowEl.appendChild(btn);
@@ -358,7 +317,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const res = await fetch(`/api/v1/seats/${seat.id}/hold`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: `user_web` })
+        body: JSON.stringify({ userId: 'user_web' })
       });
       const json = await res.json();
       if (json.success) {
@@ -403,6 +362,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const json = await res.json();
       if (json.success) {
         const d = json.data;
+        valLatency.textContent = `${d.latencyMs} ms`;
         showToast(`✅ Booking Confirmed! Ref: ${d.bookingReference} | Seats: ${d.seats.join(', ')} | Paid: ₹${d.totalAmount.toLocaleString('en-IN')}`);
         loadSeats();
       } else {
@@ -425,13 +385,19 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   btnLaunchSim.onclick = async () => {
+    const availableCount = cachedSeats.filter(s => s.status === 'AVAILABLE').length;
+    if (availableCount === 0) {
+      showToast("ℹ️ All 48 seats are already taken. Click 'Reset All 48 Seats' to run another simulation.", true);
+      return;
+    }
+
     btnLaunchSim.disabled = true;
-    btnLaunchSim.textContent = `⏳ Simulating ${simBotCount} Users...`;
+    btnLaunchSim.textContent = "⏳ Simulating 500 Users...";
     try {
       const res = await fetch('/api/v1/attack/launch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: activeMode, botCount: simBotCount })
+        body: JSON.stringify({ mode: activeMode, botCount: 500 })
       });
       const json = await res.json();
       if (json.success) {
@@ -443,21 +409,21 @@ document.addEventListener("DOMContentLoaded", () => {
         if (m.duplicateBookings > 0) {
           showToast(`⚠️ Normal Mode Failed: ${m.duplicateBookings} double-bookings (${m.oversellRate}) & ${m.deadlocks} SQL deadlocks!`, true);
         } else {
-          showToast(`✅ Safe Mode Success: ${simBotCount} users processed with 0 double-bookings & 0 deadlocks!`);
+          showToast("✅ Safe Mode Success: 500 concurrent users processed with 0 double-bookings & 0 deadlocks!");
         }
       }
     } catch (err) {
       console.error("Simulation error:", err);
     } finally {
       btnLaunchSim.disabled = false;
-      btnLaunchSim.textContent = `👥 Simulate ${simBotCount} Users Booking`;
+      btnLaunchSim.textContent = "👥 Simulate 500 Concurrent Users";
     }
   };
 
   btnResetSeats.onclick = async () => {
     try {
       await fetch('/api/v1/seats/reset', { method: 'POST' });
-      valLatency.textContent = "< 1.2 ms";
+      valLatency.textContent = "-- ms";
       renderDefaultSql(activeMode);
       showToast("🔄 All 48 seats reset to Available.");
       loadSeats();
@@ -551,7 +517,7 @@ document.addEventListener("DOMContentLoaded", () => {
       console.error("Explain error:", err);
     } finally {
       btnRunExplain.disabled = false;
-      btnRunExplain.textContent = "⚡ Run Index Speed Test (10k Rows)";
+      btnRunExplain.textContent = "⚡ Re-run Index Test (10k Rows)";
     }
   }
 
