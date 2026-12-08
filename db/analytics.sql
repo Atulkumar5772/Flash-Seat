@@ -12,12 +12,13 @@ SELECT
         COUNT(DISTINCT CASE WHEN s.status = 'BOOKED' THEN s.id END) * 100.0 / COUNT(DISTINCT s.id),
         2
     ) AS occupancy_pct,
-    COALESCE(SUM(s.price), 0) AS tier_revenue,
+    COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN s.price ELSE 0 END), 0) AS tier_revenue,
     ROUND(
-        COALESCE(SUM(s.price), 0) * 100.0 / NULLIF(SUM(COALESCE(SUM(s.price), 0)) OVER (), 0),
+        COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN s.price ELSE 0 END), 0) * 100.0
+        / NULLIF(SUM(COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN s.price ELSE 0 END), 0)) OVER (), 0),
         2
     ) AS revenue_share_pct,
-    RANK() OVER (ORDER BY COALESCE(SUM(s.price), 0) DESC) AS revenue_rank
+    RANK() OVER (ORDER BY COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN s.price ELSE 0 END), 0) DESC) AS revenue_rank
 FROM seats s
 LEFT JOIN bookings b ON s.id = b.seat_id AND b.status = 'CONFIRMED'
 WHERE s.event_id = 1

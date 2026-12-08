@@ -102,8 +102,8 @@
       <section class="right-panel">
         <div class="tabs-bar">
           <div class="tab-group" role="tablist">
-            <button id="tab-seats" class="tab-btn active" type="button" role="tab">🏟️ Live Seats</button>
-            <button id="tab-report" class="tab-btn" type="button" role="tab">📊 SQL Report &amp; Speed</button>
+            <button id="tab-seats" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-seats">🏟️ Live Seats</button>
+            <button id="tab-report" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-report">📊 SQL Report &amp; Speed</button>
           </div>
 
           <div id="seats-legend" class="legend">
@@ -115,7 +115,7 @@
         </div>
 
         <!-- TAB 1: LIVE SEATS + SQL STREAM -->
-        <div id="panel-seats">
+        <div id="panel-seats" role="tabpanel" aria-labelledby="tab-seats">
           <div class="stage-screen">STAGE / SCREEN THIS WAY</div>
 
           <div id="stadium-rows" class="seat-rows-wrap">
@@ -131,7 +131,7 @@
         </div>
 
         <!-- TAB 2: SQL REPORT & INDEX SPEED -->
-        <div id="panel-report" class="hidden">
+        <div id="panel-report" class="hidden" role="tabpanel" aria-labelledby="tab-report">
           <div class="report-summary">
             <div class="r-card">
               <div id="r-revenue" class="r-val">₹0</div>

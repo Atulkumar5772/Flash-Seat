@@ -79,10 +79,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }, 4500);
   }
 
+  let sseInstance = null;
+  let sseReconnectTimer = null;
+
   function switchTab(target) {
     if (target === 'report') {
       tabSeats.classList.remove("active");
       tabReport.classList.add("active");
+      tabSeats.setAttribute("aria-selected", "false");
+      tabReport.setAttribute("aria-selected", "true");
       panelSeats.classList.add("hidden");
       seatsLegend.classList.add("hidden");
       panelReport.classList.remove("hidden");
@@ -91,6 +96,8 @@ document.addEventListener("DOMContentLoaded", () => {
     } else {
       tabReport.classList.remove("active");
       tabSeats.classList.add("active");
+      tabReport.setAttribute("aria-selected", "false");
+      tabSeats.setAttribute("aria-selected", "true");
       panelReport.classList.add("hidden");
       panelSeats.classList.remove("hidden");
       seatsLegend.classList.remove("hidden");
@@ -334,15 +341,19 @@ document.addEventListener("DOMContentLoaded", () => {
   async function releaseSeat(seat) {
     try {
       const res = await fetch(`/api/v1/seats/${seat.id}/release`, {
-        method: 'POST'
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: 'user_web' })
       });
       const json = await res.json();
       if (json.success) {
         showToast(`🟢 Unselected seat ${seat.seatNumber} — Back to Available.`);
         loadSeats();
+      } else {
+        showToast(json.error?.message || "Could not release seat.", true);
       }
     } catch (err) {
-      console.error("Release error:", err);
+      showToast("Network error while releasing seat. Please try again.", true);
     }
   }
 
@@ -370,7 +381,8 @@ document.addEventListener("DOMContentLoaded", () => {
         loadSeats();
       }
     } catch (err) {
-      console.error("Confirm error:", err);
+      showToast("Network error while confirming booking. Please try again.", true);
+      btnConfirmBooking.disabled = cachedSeats.filter(s => s.status === 'HELD').length === 0;
     } finally {
       btnConfirmBooking.textContent = "💳 Confirm & Book";
     }
@@ -379,7 +391,11 @@ document.addEventListener("DOMContentLoaded", () => {
   btnClearCart.onclick = async () => {
     const heldSeats = cachedSeats.filter(s => s.status === 'HELD');
     if (heldSeats.length === 0) return;
-    await Promise.all(heldSeats.map(s => fetch(`/api/v1/seats/${s.id}/release`, { method: 'POST' })));
+    await Promise.all(heldSeats.map(s => fetch(`/api/v1/seats/${s.id}/release`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: 'user_web' })
+    })));
     showToast(`🟢 Cleared ${heldSeats.length} selected seat(s).`);
     loadSeats();
   };
@@ -411,9 +427,11 @@ document.addEventListener("DOMContentLoaded", () => {
         } else {
           showToast("✅ Safe Mode Success: 500 concurrent users processed with 0 double-bookings & 0 deadlocks!");
         }
+      } else {
+        showToast(json.error?.message || `Simulation blocked (HTTP ${res.status}).`, true);
       }
     } catch (err) {
-      console.error("Simulation error:", err);
+      showToast("Network error during simulation. Please try again.", true);
     } finally {
       btnLaunchSim.disabled = false;
       btnLaunchSim.textContent = "👥 Simulate 500 Concurrent Users";
@@ -522,7 +540,18 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function listenSSE() {
+    if (sseReconnectTimer) {
+      clearTimeout(sseReconnectTimer);
+      sseReconnectTimer = null;
+    }
+    if (sseInstance) {
+      sseInstance.close();
+      sseInstance = null;
+    }
+
     const sse = new EventSource('/api/v1/telemetry/stream');
+    sseInstance = sse;
+
     sse.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data);
@@ -541,10 +570,24 @@ document.addEventListener("DOMContentLoaded", () => {
             sqlStream.removeChild(sqlStream.firstChild);
           }
           sqlStream.scrollTop = sqlStream.scrollHeight;
+
+          // Auto-sync seat UI when background sweeper reclaims expired holds
+          if (payload.status && payload.status.startsWith('RECLAIMED_')) {
+            loadSeats();
+          }
         }
       } catch (_) {}
     };
-    sse.onerror = () => setTimeout(listenSSE, 3000);
+
+    sse.onerror = () => {
+      if (sseInstance) {
+        sseInstance.close();
+        sseInstance = null;
+      }
+      if (!sseReconnectTimer) {
+        sseReconnectTimer = setTimeout(listenSSE, 3000);
+      }
+    };
   }
 
   renderDefaultSql('SKIP_LOCKED');

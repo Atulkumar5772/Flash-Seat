@@ -106,8 +106,8 @@ async function runTests() {
       assert.strictEqual(res.body.metrics.booked, 0);
     });
 
-    // 6. Naive Mode Attack -> Demonstrates Race Condition Overselling
-    await test("Naive Mode demonstrates race-condition oversell under concurrent load", async () => {
+    // 6. Naive Mode Attack -> Demonstrates Race Condition Overselling (bounded <= 100%)
+    await test("Naive Mode demonstrates race-condition oversell under concurrent load (<= 100%)", async () => {
       const res = await request(port, 'POST', '/api/v1/attack/launch', {
         mode: 'NAIVE',
         botCount: 100
@@ -115,7 +115,8 @@ async function runTests() {
       assert.strictEqual(res.status, 200);
       // Under naive concurrency, multiple bots book the same seats resulting in duplicate bookings
       assert.ok(res.body.data.metrics.duplicateBookings > 0, "Expected duplicate bookings in naive mode");
-      assert.ok(parseFloat(res.body.data.metrics.oversellRate) > 0, "Expected oversell rate > 0% in naive mode");
+      const rate = parseFloat(res.body.data.metrics.oversellRate);
+      assert.ok(rate > 0 && rate <= 100, `Expected 0 < oversellRate <= 100, got ${rate}%`);
     });
 
     // 7. SQL Analytics & Oversell Forensics (Window Functions + HAVING COUNT > 1)
@@ -136,9 +137,15 @@ async function runTests() {
       assert.ok(res.body.data.unindexed.rowsExaminedPerQuery > res.body.data.indexed.rowsExaminedPerQuery);
     });
 
-    // 9. Manual Select -> Unselect -> Select -> Confirm & Book Lifecycle
-    await test("Manual seat select (hold), unselect (release), and confirm booking lifecycle", async () => {
+    // 9. Manual Select -> Ownership Check -> Unselect -> Confirm & Book Lifecycle
+    await test("Manual seat select, strict ID validation, ownership check, and confirm booking", async () => {
       await request(port, 'POST', '/api/v1/seats/reset');
+
+      // Invalid seat IDs rejected with 400
+      const badFloat = await request(port, 'POST', '/api/v1/seats/1.5/hold', { userId: 'tester' });
+      assert.strictEqual(badFloat.status, 400);
+      const outOfRange = await request(port, 'POST', '/api/v1/seats/99/hold', { userId: 'tester' });
+      assert.strictEqual(outOfRange.status, 400);
 
       // Hold seat 1 (A1) and seat 2 (A2)
       const h1 = await request(port, 'POST', '/api/v1/seats/1/hold', { userId: 'tester' });
@@ -146,8 +153,12 @@ async function runTests() {
       assert.strictEqual(h1.status, 200);
       assert.strictEqual(h2.status, 200);
 
-      // Unselect seat 2 (A2)
-      const rel = await request(port, 'POST', '/api/v1/seats/2/release');
+      // Another user cannot release tester's held seat -> 403
+      const forbiddenRel = await request(port, 'POST', '/api/v1/seats/2/release', { userId: 'attacker' });
+      assert.strictEqual(forbiddenRel.status, 403);
+
+      // Owner unselects seat 2 (A2) -> 200
+      const rel = await request(port, 'POST', '/api/v1/seats/2/release', { userId: 'tester' });
       assert.strictEqual(rel.status, 200);
 
       // Confirm booking for seat 1 (A1)
@@ -160,7 +171,7 @@ async function runTests() {
       assert.strictEqual(conf.body.data.totalAmount, 5000);
 
       // Trying to release a BOOKED seat must fail (409)
-      const relBooked = await request(port, 'POST', '/api/v1/seats/1/release');
+      const relBooked = await request(port, 'POST', '/api/v1/seats/1/release', { userId: 'tester' });
       assert.strictEqual(relBooked.status, 409);
     });
   } finally {

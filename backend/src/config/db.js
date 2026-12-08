@@ -8,6 +8,7 @@
  */
 
 const EventEmitter = require('events');
+const mysql = require('mysql2/promise');
 
 class DatabaseAdapter extends EventEmitter {
   constructor() {
@@ -15,6 +16,24 @@ class DatabaseAdapter extends EventEmitter {
     this.useLiveMysql = false;
     this.pool = null;
     this.initSimulationState();
+  }
+
+  async initLivePool() {
+    if (!process.env.MYSQL_HOST || !process.env.MYSQL_USER) {
+      return false;
+    }
+    this.pool = mysql.createPool({
+      host: process.env.MYSQL_HOST,
+      port: Number(process.env.MYSQL_PORT) || 3306,
+      user: process.env.MYSQL_USER,
+      password: process.env.MYSQL_PASSWORD || '',
+      database: process.env.MYSQL_DATABASE || 'flash_seat_db',
+      waitForConnections: true,
+      connectionLimit: 50,
+      queueLimit: 0
+    });
+    this.useLiveMysql = true;
+    return true;
   }
 
   initSimulationState() {
@@ -105,8 +124,8 @@ class DatabaseAdapter extends EventEmitter {
       if (count > 1) duplicateBookings += (count - 1);
     }
 
-    const oversellRate = this.bookings.length > 0 
-      ? ((duplicateBookings / totalSeats) * 100).toFixed(2) 
+    const oversellRate = this.bookings.length > 0
+      ? ((duplicateBookings / this.bookings.length) * 100).toFixed(2)
       : "0.00";
 
     return {

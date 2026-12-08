@@ -73,10 +73,14 @@ function createApp(options = {}) {
 
   app.use(express.json({ limit: '256kb' }));
 
-  // Rate Limiting on critical endpoints
+  // Rate Limiting on critical / CPU-intensive endpoints
   const rateLimiter = options.rateLimiter || new RateLimiter(120, 60 * 1000);
+  const benchmarkLimiter = options.benchmarkLimiter || new RateLimiter(20, 60 * 1000);
   app.locals.rateLimiter = rateLimiter;
+  app.locals.benchmarkLimiter = benchmarkLimiter;
   app.use('/api/v1/attack', rateLimiter.middleware());
+  app.use('/api/v1/analytics/explain', benchmarkLimiter.middleware());
+  app.post('/api/v1/seats*', rateLimiter.middleware());
 
   // API Routes
   app.get('/api/v1/seats', bookingController.getSeats);
@@ -162,6 +166,7 @@ if (require.main === module) {
     console.log(`\nReceived ${signal}. Shutting down cleanly...`);
     sweeperService.stop();
     if (app.locals.rateLimiter) app.locals.rateLimiter.stop();
+    if (app.locals.benchmarkLimiter) app.locals.benchmarkLimiter.stop();
     server.close(() => {
       console.log("Flash-Seat engine stopped.");
       process.exit(0);

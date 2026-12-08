@@ -67,6 +67,9 @@ class ProductionBookingService {
     });
 
     try {
+      // Yield across event loop tick while holding Exclusive X-Lock to prove real async lock safety
+      await new Promise(resolve => setImmediate(resolve));
+
       // STEP 2: Atomic State Transition (HELD / BOOKED)
       candidate.status = 'BOOKED';
       candidate.heldByUserId = userId;
@@ -138,11 +141,14 @@ class ProductionBookingService {
     };
   }
 
-  // Unselect / Release a HELD seat back to AVAILABLE
-  async releaseSeatManual(seatId) {
+  // Unselect / Release a HELD seat back to AVAILABLE (with ownership check)
+  async releaseSeatManual(seatId, userId = null) {
     const seat = db.seats.find(s => s.id === Number(seatId));
     if (!seat) return { success: false, reason: "NOT_FOUND" };
     if (seat.status !== 'HELD') return { success: false, reason: "NOT_HELD" };
+    if (seat.heldByUserId && userId && seat.heldByUserId !== userId) {
+      return { success: false, reason: "NOT_OWNER" };
+    }
     if (db.activeLocks.has(seat.id)) return { success: false, reason: "LOCKED_BY_TX" };
 
     seat.status = 'AVAILABLE';
