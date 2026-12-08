@@ -2,27 +2,28 @@
 USE flash_seat_db;
 
 -- ============================================================================
--- 1. Tier Revenue, Occupancy & Share % (JOIN + GROUP BY + Window Functions)
+-- 1. Tier Revenue, Occupancy & Share % (CTE + JOIN + GROUP BY + Window Functions)
 -- ============================================================================
+WITH tier_agg AS (
+    SELECT
+        s.tier,
+        COUNT(DISTINCT s.id) AS total_seats,
+        COUNT(DISTINCT CASE WHEN s.status = 'BOOKED' THEN s.id END) AS booked_seats,
+        COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN s.price ELSE 0 END), 0) AS tier_revenue
+    FROM seats s
+    LEFT JOIN bookings b ON s.id = b.seat_id AND b.status = 'CONFIRMED'
+    WHERE s.event_id = 1
+    GROUP BY s.tier
+)
 SELECT
-    s.tier,
-    COUNT(DISTINCT s.id) AS total_seats,
-    COUNT(DISTINCT CASE WHEN s.status = 'BOOKED' THEN s.id END) AS booked_seats,
-    ROUND(
-        COUNT(DISTINCT CASE WHEN s.status = 'BOOKED' THEN s.id END) * 100.0 / COUNT(DISTINCT s.id),
-        2
-    ) AS occupancy_pct,
-    COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN s.price ELSE 0 END), 0) AS tier_revenue,
-    ROUND(
-        COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN s.price ELSE 0 END), 0) * 100.0
-        / NULLIF(SUM(COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN s.price ELSE 0 END), 0)) OVER (), 0),
-        2
-    ) AS revenue_share_pct,
-    RANK() OVER (ORDER BY COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN s.price ELSE 0 END), 0) DESC) AS revenue_rank
-FROM seats s
-LEFT JOIN bookings b ON s.id = b.seat_id AND b.status = 'CONFIRMED'
-WHERE s.event_id = 1
-GROUP BY s.tier
+    tier,
+    total_seats,
+    booked_seats,
+    ROUND(booked_seats * 100.0 / NULLIF(total_seats, 0), 2) AS occupancy_pct,
+    tier_revenue,
+    ROUND(tier_revenue * 100.0 / NULLIF(SUM(tier_revenue) OVER (), 0), 2) AS revenue_share_pct,
+    RANK() OVER (ORDER BY tier_revenue DESC) AS revenue_rank
+FROM tier_agg
 ORDER BY tier_revenue DESC;
 
 -- ============================================================================
@@ -42,7 +43,7 @@ HAVING COUNT(b.id) > 1
 ORDER BY total_bookings DESC, s.seat_number ASC;
 
 -- ============================================================================
--- 3. CTE: Seat Allocation Velocity & Peak Contention Summary
+-- 3. CTE: Seat Allocation Velocity & Row Fill Rate Summary
 -- ============================================================================
 WITH seat_summary AS (
     SELECT
@@ -61,6 +62,6 @@ SELECT
     booked_count,
     held_count,
     available_count,
-    ROUND(booked_count * 100.0 / row_capacity, 1) AS fill_rate_pct
+    ROUND(booked_count * 100.0 / NULLIF(row_capacity, 0), 1) AS fill_rate_pct
 FROM seat_summary
 ORDER BY row_label ASC;

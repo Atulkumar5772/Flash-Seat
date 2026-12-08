@@ -1,8 +1,10 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const fs = require('fs');
 const path = require('path');
 
+const db = require('./config/db');
 const bookingController = require('./controllers/bookingController');
 const attackController = require('./controllers/attackController');
 const analyticsController = require('./controllers/analyticsController');
@@ -138,43 +140,66 @@ function createApp(options = {}) {
   return app;
 }
 
+function loadDotEnv() {
+  const envPath = path.join(__dirname, '../.env');
+  if (!fs.existsSync(envPath)) return;
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    const val = trimmed.slice(eqIdx + 1).trim();
+    if (key && process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+}
+
 if (require.main === module) {
+  loadDotEnv();
   const PORT = process.env.PORT || 4000;
   const app = createApp();
 
-  sweeperService.start();
+  (async () => {
+    const isMysql = await db.initLivePool();
+    sweeperService.start();
 
-  const server = app.listen(PORT, () => {
-    console.log(`====================================================`);
-    console.log(`🎟️  Flash-Seat Concurrency Engine running on port ${PORT}`);
-    console.log(`⚡ Dual-Mode: NAIVE vs SELECT ... FOR UPDATE SKIP LOCKED`);
-    console.log(`🏟️  48-Seat Stadium Matrix HUD: ACTIVE`);
-    console.log(`🌐 Live Dashboard: http://localhost:${PORT}`);
-    console.log(`====================================================`);
-  });
-
-  server.on('error', (err) => {
-    console.error(`❌ Server error: ${err.message}`);
-    sweeperService.stop();
-    process.exit(1);
-  });
-
-  let isClosing = false;
-  function shutdown(signal) {
-    if (isClosing) return;
-    isClosing = true;
-    console.log(`\nReceived ${signal}. Shutting down cleanly...`);
-    sweeperService.stop();
-    if (app.locals.rateLimiter) app.locals.rateLimiter.stop();
-    if (app.locals.benchmarkLimiter) app.locals.benchmarkLimiter.stop();
-    server.close(() => {
-      console.log("Flash-Seat engine stopped.");
-      process.exit(0);
+    const server = app.listen(PORT, () => {
+      console.log(`====================================================`);
+      console.log(`🎟️  Flash-Seat Concurrency Engine running on port ${PORT}`);
+      console.log(`🗄️  Storage Mode: ${isMysql ? `Live MySQL 8.0 (${process.env.MYSQL_DATABASE || 'flash_seat_db'})` : 'In-Memory InnoDB Simulator'}`);
+      console.log(`⚡ Dual-Mode: NAIVE vs SELECT ... FOR UPDATE SKIP LOCKED`);
+      console.log(`🏟️  48-Seat Stadium Matrix HUD: ACTIVE`);
+      console.log(`🌐 Live Dashboard: http://localhost:${PORT}`);
+      console.log(`====================================================`);
     });
-  }
 
-  process.on('SIGINT', () => shutdown('SIGINT'));
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
+    server.on('error', (err) => {
+      console.error(`❌ Server error: ${err.message}`);
+      sweeperService.stop();
+      process.exit(1);
+    });
+
+    let isClosing = false;
+    function shutdown(signal) {
+      if (isClosing) return;
+      isClosing = true;
+      console.log(`\nReceived ${signal}. Shutting down cleanly...`);
+      sweeperService.stop();
+      if (app.locals.rateLimiter) app.locals.rateLimiter.stop();
+      if (app.locals.benchmarkLimiter) app.locals.benchmarkLimiter.stop();
+      if (db.pool) db.pool.end().catch(() => {});
+      server.close(() => {
+        console.log("Flash-Seat engine stopped.");
+        process.exit(0);
+      });
+    }
+
+    process.on('SIGINT', () => shutdown('SIGINT'));
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+  })();
 }
 
 module.exports = { createApp };

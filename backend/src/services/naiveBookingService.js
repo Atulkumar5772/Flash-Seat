@@ -14,6 +14,10 @@ const db = require('../config/db');
 
 class NaiveBookingService {
   async bookSeat(userId, tier = null) {
+    if (db.useLiveMysql) {
+      return this.bookSeatMysql(userId, tier);
+    }
+
     const start = process.hrtime.bigint();
     const threadId = `Thread-${Math.floor(Math.random() * 900 + 100)}`;
     const txId = `TX-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -97,6 +101,77 @@ class NaiveBookingService {
       bookingRef,
       latencyMs: Number(totalLatency.toFixed(2))
     };
+  }
+
+  async bookSeatMysql(userId, tier = null) {
+    const start = process.hrtime.bigint();
+    const threadId = `Thread-${Math.floor(Math.random() * 900 + 100)}`;
+    const txId = `TX-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const conn = await db.pool.getConnection();
+
+    try {
+      await conn.beginTransaction();
+      const sqlSelect = tier
+        ? `SELECT id, seat_number FROM seats WHERE event_id = 1 AND status = 'AVAILABLE' AND tier = ? LIMIT 1`
+        : `SELECT id, seat_number FROM seats WHERE event_id = 1 AND status = 'AVAILABLE' LIMIT 1`;
+      const [rows] = await conn.query(sqlSelect, tier ? [tier] : []);
+      const selectLatency = Number(process.hrtime.bigint() - start) / 1e6;
+
+      if (rows.length === 0) {
+        await conn.rollback();
+        return { success: false, reason: "SOLD_OUT", latencyMs: selectLatency };
+      }
+
+      const targetSeat = rows[0];
+      await new Promise(resolve => setTimeout(resolve, 15));
+
+      await conn.query(
+        `UPDATE seats SET status = 'BOOKED', held_by_user_id = ?, version = version + 1 WHERE id = ?`,
+        [userId, targetSeat.id]
+      );
+      const bookingRef = `BK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      await conn.query(
+        `INSERT INTO bookings (booking_reference, user_id, event_id, seat_id, status) VALUES (?, ?, 1, ?, 'CONFIRMED')`,
+        [bookingRef, userId, targetSeat.id]
+      );
+      await conn.commit();
+
+      const totalLatency = Number(process.hrtime.bigint() - start) / 1e6;
+      db.emit('telemetry', {
+        threadId,
+        txId,
+        queryText: `UPDATE seats SET status = 'BOOKED' WHERE id = ${targetSeat.id}; COMMIT;`,
+        executionTimeMs: Number(totalLatency.toFixed(3)),
+        lockMode: 'LATE_UPDATE (RACE DETECTED)',
+        status: 'COMMITTED'
+      });
+
+      return {
+        success: true,
+        mode: "NAIVE",
+        seatNumber: targetSeat.seat_number,
+        bookingRef,
+        latencyMs: Number(totalLatency.toFixed(2))
+      };
+    } catch (err) {
+      await conn.rollback().catch(() => {});
+      if (err.errno === 1213 || err.code === 'ER_LOCK_DEADLOCK') {
+        db.deadlockCount++;
+        const deadlockLatency = Number(process.hrtime.bigint() - start) / 1e6;
+        db.emit('telemetry', {
+          threadId,
+          txId,
+          queryText: `[INNODB ERROR 1213] Deadlock found when trying to get lock; try restarting transaction.`,
+          executionTimeMs: Number(deadlockLatency.toFixed(3)),
+          lockMode: 'DEADLOCK_ABORT',
+          status: 'DEADLOCK_1213'
+        });
+        return { success: false, reason: "DEADLOCK_1213", latencyMs: deadlockLatency };
+      }
+      throw err;
+    } finally {
+      conn.release();
+    }
   }
 }
 

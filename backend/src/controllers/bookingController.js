@@ -17,17 +17,25 @@ function parseStrictSeatId(rawId) {
   return num;
 }
 
-exports.getSeats = (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-  return res.json({
-    success: true,
-    data: {
-      event: db.event,
-      seats: db.getSeats(),
-      metrics: db.getMetrics()
-    },
-    timestamp: new Date().toISOString()
-  });
+exports.getSeats = async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const [seats, metrics] = await Promise.all([
+      db.getSeatsAsync(),
+      db.getMetricsAsync()
+    ]);
+    return res.json({
+      success: true,
+      data: {
+        event: db.event,
+        seats,
+        metrics
+      },
+      timestamp: new Date().toISOString()
+    });
+  } catch (err) {
+    next(err);
+  }
 };
 
 exports.holdSeatManual = async (req, res, next) => {
@@ -135,11 +143,16 @@ exports.confirmBooking = async (req, res, next) => {
   }
 };
 
-exports.resetAll = (req, res) => {
-  db.resetAllSeats();
-  return res.json({
-    success: true,
-    message: "All 48 stadium seats reset to AVAILABLE. Bookings cleared.",
-    metrics: db.getMetrics()
-  });
+exports.resetAll = async (req, res, next) => {
+  try {
+    await db.resetAllSeatsAsync();
+    const metrics = await db.getMetricsAsync();
+    return res.json({
+      success: true,
+      message: "All 48 stadium seats reset to AVAILABLE. Bookings cleared.",
+      metrics
+    });
+  } catch (err) {
+    next(err);
+  }
 };

@@ -1,13 +1,20 @@
--- Flash-Seat: Seed Data
+-- Flash-Seat: Seed Data (MySQL Workbench 8.0 Safe-Update Compatible)
 USE flash_seat_db;
 
--- Insert Event
-INSERT INTO events (id, name, venue, total_seats) 
-VALUES (1, 'Coldplay India Tour 2026', 'Narendra Modi Stadium, Ahmedabad', 48)
-ON DUPLICATE KEY UPDATE name = VALUES(name);
+SET @OLD_SAFE_UPDATES = @@SQL_SAFE_UPDATES;
+SET SQL_SAFE_UPDATES = 0;
 
--- Insert 48 Stadium Seats (A1 to D12)
+-- Insert Event
+INSERT INTO events (id, name, venue, total_seats)
+VALUES (1, 'Coldplay India Tour 2026', 'Narendra Modi Stadium, Ahmedabad', 48)
+ON DUPLICATE KEY UPDATE name = VALUES(name), venue = VALUES(venue), total_seats = VALUES(total_seats);
+
+-- Reset bookings & seats cleanly
+DELETE FROM bookings WHERE event_id = 1;
 DELETE FROM seats WHERE event_id = 1;
+
+-- Reset AUTO_INCREMENT so seat IDs are deterministically 1..48
+ALTER TABLE seats AUTO_INCREMENT = 1;
 
 -- Row A (VIP)
 INSERT INTO seats (event_id, seat_number, row_label, col_number, tier, price, status) VALUES
@@ -65,3 +72,5 @@ INSERT INTO seats (event_id, seat_number, row_label, col_number, tier, price, st
 (1, 'D10', 'D', 10, 'STANDARD', 1500.00, 'AVAILABLE'),
 (1, 'D11', 'D', 11, 'STANDARD', 1500.00, 'AVAILABLE'),
 (1, 'D12', 'D', 12, 'STANDARD', 1500.00, 'AVAILABLE');
+
+SET SQL_SAFE_UPDATES = @OLD_SAFE_UPDATES;

@@ -1,4 +1,5 @@
 -- Flash-Seat: Database Schema (MySQL 8.0 / InnoDB)
+-- Safe to run multiple times in MySQL Workbench 8.0
 CREATE DATABASE IF NOT EXISTS flash_seat_db;
 USE flash_seat_db;
 
@@ -25,14 +26,12 @@ CREATE TABLE IF NOT EXISTS seats (
     held_at TIMESTAMP NULL,
     held_expires_at TIMESTAMP NULL,
     version INT NOT NULL DEFAULT 0,
-    
-    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
-    CONSTRAINT uq_event_seat UNIQUE (event_id, seat_number)
-) ENGINE=InnoDB;
 
--- Composite Performance Indexes for Sub-millisecond Execution
-CREATE INDEX idx_seat_status_lookup ON seats (event_id, status, tier);
-CREATE INDEX idx_held_expiry ON seats (status, held_expires_at);
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+    CONSTRAINT uq_event_seat UNIQUE (event_id, seat_number),
+    INDEX idx_seat_status_lookup (event_id, status, tier),
+    INDEX idx_held_expiry (status, held_expires_at)
+) ENGINE=InnoDB;
 
 -- 3. Bookings Audit Table (Detects Oversell Duplicates)
 CREATE TABLE IF NOT EXISTS bookings (

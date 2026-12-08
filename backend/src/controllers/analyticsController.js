@@ -4,13 +4,18 @@
 
 const analyticsService = require('../services/analyticsService');
 
-exports.getAnalytics = (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-  return res.json({
-    success: true,
-    data: analyticsService.getAnalytics(),
-    timestamp: new Date().toISOString()
-  });
+exports.getAnalytics = async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const data = await analyticsService.getAnalytics();
+    return res.json({
+      success: true,
+      data,
+      timestamp: new Date().toISOString()
+    });
+  } catch (err) {
+    next(err);
+  }
 };
 
 exports.getExplainBenchmark = (req, res) => {

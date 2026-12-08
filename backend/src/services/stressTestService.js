@@ -66,7 +66,7 @@ class StressTestService {
       ? (latencies.reduce((a, b) => a + b, 0) / latencies.length).toFixed(2)
       : "0.00";
 
-    const metrics = db.getMetrics();
+    const metrics = await db.getMetricsAsync();
     this.isRunning = false;
 
     db.emit('telemetry', {

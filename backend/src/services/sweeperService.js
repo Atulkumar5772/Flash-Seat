@@ -26,7 +26,28 @@ class SweeperService {
     }
   }
 
-  sweep() {
+  async sweep() {
+    if (db.useLiveMysql) {
+      try {
+        const [result] = await db.pool.query(
+          `UPDATE seats SET status = 'AVAILABLE', held_by_user_id = NULL, held_at = NULL, held_expires_at = NULL, version = version + 1
+           WHERE event_id = 1 AND status = 'HELD' AND held_expires_at IS NOT NULL AND held_expires_at <= NOW()`
+        );
+        if (result.affectedRows > 0) {
+          db.emit('telemetry', {
+            threadId: 'BACKGROUND-SWEEPER',
+            txId: 'TX-TTL-SWEEP',
+            queryText: `UPDATE seats SET status = 'AVAILABLE' WHERE status = 'HELD' AND held_expires_at <= NOW(); -- Reclaimed ${result.affectedRows} seats`,
+            executionTimeMs: 1.1,
+            lockMode: 'BULK_AUTO_RECLAIM',
+            status: `RECLAIMED_${result.affectedRows}`
+          });
+        }
+      } catch (err) {
+        console.error("MySQL sweeper error:", err.message);
+      }
+      return;
+    }
     const now = Date.now();
     let releasedCount = 0;
 

@@ -6,7 +6,11 @@
 const db = require('../config/db');
 
 class AnalyticsService {
-  getAnalytics() {
+  async getAnalytics() {
+    if (db.useLiveMysql) {
+      return this.getAnalyticsMysql();
+    }
+
     const seats = db.seats;
     const bookings = db.bookings;
 
@@ -120,6 +124,87 @@ class AnalyticsService {
       oversellForensics,
       rowSummary,
       recentBookings
+    };
+  }
+
+  async getAnalyticsMysql() {
+    const [tierRows] = await db.pool.query(
+      `WITH tier_agg AS (
+         SELECT s.tier,
+                COUNT(DISTINCT s.id) AS totalSeats,
+                COUNT(DISTINCT CASE WHEN s.status = 'BOOKED' THEN s.id END) AS bookedSeats,
+                COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN CAST(s.price AS DOUBLE) ELSE 0 END), 0) AS revenue
+         FROM seats s
+         LEFT JOIN bookings b ON s.id = b.seat_id AND b.status = 'CONFIRMED'
+         WHERE s.event_id = 1
+         GROUP BY s.tier
+       )
+       SELECT tier, totalSeats, bookedSeats,
+              ROUND(bookedSeats * 100.0 / NULLIF(totalSeats, 0), 1) AS occupancyPct,
+              revenue,
+              ROUND(revenue * 100.0 / NULLIF(SUM(revenue) OVER (), 0), 1) AS revenueSharePct,
+              RANK() OVER (ORDER BY revenue DESC) AS revenueRank
+       FROM tier_agg
+       ORDER BY revenue DESC`
+    );
+
+    const [forensicRows] = await db.pool.query(
+      `SELECT s.id AS seatId, s.seat_number AS seatNumber, s.tier,
+              COUNT(b.id) AS totalBookings,
+              GROUP_CONCAT(b.user_id ORDER BY b.created_at SEPARATOR ', ') AS collidingUsers
+       FROM bookings b
+       JOIN seats s ON b.seat_id = s.id
+       WHERE b.event_id = 1 AND b.status = 'CONFIRMED'
+       GROUP BY s.id, s.seat_number, s.tier
+       HAVING COUNT(b.id) > 1
+       ORDER BY totalBookings DESC, s.seat_number ASC`
+    );
+
+    const [recentRows] = await db.pool.query(
+      `SELECT b.booking_reference AS bookingReference, s.seat_number AS seatNumber,
+              s.tier, CAST(s.price AS DOUBLE) AS price, b.user_id AS userId, b.created_at AS createdAt
+       FROM bookings b
+       JOIN seats s ON b.seat_id = s.id
+       WHERE b.event_id = 1 AND b.status = 'CONFIRMED'
+       ORDER BY b.id DESC
+       LIMIT 10`
+    );
+
+    const tierBreakdown = tierRows.map(r => ({
+      tier: r.tier,
+      totalSeats: Number(r.totalSeats),
+      bookedSeats: Number(r.bookedSeats),
+      occupancyPct: Number(r.occupancyPct || 0),
+      revenue: Number(r.revenue || 0),
+      revenueSharePct: Number(r.revenueSharePct || 0),
+      revenueRank: Number(r.revenueRank)
+    }));
+
+    const totalRevenue = tierBreakdown.reduce((sum, t) => sum + t.revenue, 0);
+    const uniqueBookedSeats = tierBreakdown.reduce((sum, t) => sum + t.bookedSeats, 0);
+    const [countRows] = await db.pool.query(
+      `SELECT COUNT(*) AS totalBookings FROM bookings WHERE event_id = 1 AND status = 'CONFIRMED'`
+    );
+
+    const oversellForensics = forensicRows.map(f => ({
+      seatId: f.seatId,
+      seatNumber: f.seatNumber,
+      tier: f.tier,
+      totalBookings: Number(f.totalBookings),
+      users: String(f.collidingUsers || '').split(', ').slice(0, 5)
+    }));
+
+    return {
+      summary: {
+        totalRevenue,
+        totalBookings: Number(countRows[0]?.totalBookings || 0),
+        uniqueBookedSeats,
+        oversoldSeatsCount: oversellForensics.length
+      },
+      tierBreakdown,
+      oversellForensics,
+      rowSummary: [],
+      recentBookings: recentRows
     };
   }
 
