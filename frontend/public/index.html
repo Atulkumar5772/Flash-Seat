@@ -9,6 +9,9 @@
 </head>
 <body>
 
+  <!-- FLOATING TOAST NOTIFICATION -->
+  <div id="toast-banner" class="toast-banner hidden" role="status"></div>
+
   <div class="app-shell">
     <!-- CLEAN HEADER -->
     <header class="top-header">
@@ -21,32 +24,30 @@
       </div>
     </header>
 
-    <!-- TOAST FEEDBACK BANNER -->
-    <div id="toast-banner" class="toast-banner hidden" role="status"></div>
+    <!-- FULL-WIDTH KPI STRIP -->
+    <section class="kpi-strip" aria-label="Live Metrics">
+      <div class="stat-card">
+        <div id="val-available" class="stat-val">48 / 48</div>
+        <div class="stat-lbl">Available Seats</div>
+      </div>
+      <div class="stat-card">
+        <div id="val-oversell" class="stat-val">0 (0.00%)</div>
+        <div class="stat-lbl">Double Bookings</div>
+      </div>
+      <div class="stat-card">
+        <div id="val-deadlocks" class="stat-val is-amber">0</div>
+        <div class="stat-lbl">SQL Deadlocks</div>
+      </div>
+      <div class="stat-card">
+        <div id="val-latency" class="stat-val is-blue">&lt; 1.2 ms</div>
+        <div class="stat-lbl">Avg Query Time</div>
+      </div>
+    </section>
 
     <!-- 2-COLUMN WORKSPACE -->
     <main class="main-grid">
-      <!-- LEFT PANEL: STATS + BOOKING CART + SIMULATION CONTROLS -->
+      <!-- LEFT PANEL: BOOKING CART + SIMULATION CONTROLS -->
       <aside class="left-panel">
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div id="val-available" class="stat-val">48 / 48</div>
-            <div class="stat-lbl">Available Seats</div>
-          </div>
-          <div class="stat-card">
-            <div id="val-oversell" class="stat-val">0 (0.00%)</div>
-            <div class="stat-lbl">Double Bookings</div>
-          </div>
-          <div class="stat-card">
-            <div id="val-deadlocks" class="stat-val is-amber">0</div>
-            <div class="stat-lbl">SQL Deadlocks</div>
-          </div>
-          <div class="stat-card">
-            <div id="val-latency" class="stat-val is-blue">&lt; 1.2 ms</div>
-            <div class="stat-lbl">Avg Query Time</div>
-          </div>
-        </div>
-
         <!-- BOOKING CART (SELECT / UNSELECT / CONFIRM) -->
         <div class="cart-box">
           <div class="cart-head">
