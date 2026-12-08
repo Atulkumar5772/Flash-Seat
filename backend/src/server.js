@@ -81,6 +81,8 @@ function createApp(options = {}) {
   // API Routes
   app.get('/api/v1/seats', bookingController.getSeats);
   app.post('/api/v1/seats/:id/hold', bookingController.holdSeatManual);
+  app.post('/api/v1/seats/:id/release', bookingController.releaseSeatManual);
+  app.post('/api/v1/seats/confirm', bookingController.confirmBooking);
   app.post('/api/v1/seats/reset', bookingController.resetAll);
   app.post('/api/v1/attack/launch', attackController.launchAttack);
   app.get('/api/v1/analytics', analyticsController.getAnalytics);

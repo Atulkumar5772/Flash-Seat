@@ -21,9 +21,12 @@
       </div>
     </header>
 
+    <!-- TOAST FEEDBACK BANNER -->
+    <div id="toast-banner" class="toast-banner hidden" role="status"></div>
+
     <!-- 2-COLUMN WORKSPACE -->
     <main class="main-grid">
-      <!-- LEFT PANEL: STATS + CONTROLS -->
+      <!-- LEFT PANEL: STATS + BOOKING CART + SIMULATION CONTROLS -->
       <aside class="left-panel">
         <div class="stats-grid">
           <div class="stat-card">
@@ -44,6 +47,30 @@
           </div>
         </div>
 
+        <!-- BOOKING CART (SELECT / UNSELECT / CONFIRM) -->
+        <div class="cart-box">
+          <div class="cart-head">
+            <span class="box-heading">Your Selected Seats</span>
+            <span id="cart-timer" class="cart-timer hidden">⏳ 08:00</span>
+          </div>
+          <div id="cart-chips" class="cart-chips">
+            <span class="cart-empty">Click any green seat to select (click yellow to unselect).</span>
+          </div>
+          <div class="cart-footer">
+            <span>Total Payable:</span>
+            <span id="cart-total" class="cart-total">₹0</span>
+          </div>
+          <div class="cart-actions">
+            <button id="btn-confirm-booking" class="btn-confirm" type="button" disabled>
+              💳 Confirm &amp; Book
+            </button>
+            <button id="btn-clear-cart" class="btn-clear" type="button" disabled>
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <!-- CONCURRENCY SIMULATION CONTROLS -->
         <div class="control-box">
           <span class="box-heading">1. Select Booking Mode</span>
           <div class="mode-buttons">
@@ -55,10 +82,15 @@
             </button>
           </div>
           <p id="mode-hint" class="mode-hint">
-            <strong>Safe Mode:</strong> Uses <code>FOR UPDATE SKIP LOCKED</code>. 500 users booking at once will never get the same seat.
+            Safe Mode: Uses FOR UPDATE SKIP LOCKED. Concurrent users never get the same seat.
           </p>
 
-          <span class="box-heading">2. Test Concurrency</span>
+          <span class="box-heading">2. Test Concurrent Users</span>
+          <div class="sim-count-row">
+            <button class="sim-count-btn" data-count="50" type="button">50 Users</button>
+            <button class="sim-count-btn" data-count="200" type="button">200 Users</button>
+            <button class="sim-count-btn active" data-count="500" type="button">500 Users</button>
+          </div>
           <div class="action-buttons">
             <button id="btn-launch-sim" class="btn-primary" type="button">
               👥 Simulate 500 Users Booking
@@ -80,7 +112,7 @@
 
           <div id="seats-legend" class="legend">
             <span class="leg-item"><span class="leg-box leg-avail"></span> Available</span>
-            <span class="leg-item"><span class="leg-box leg-held"></span> Held (8m)</span>
+            <span class="leg-item"><span class="leg-box leg-held"></span> Selected (8m)</span>
             <span class="leg-item"><span class="leg-box leg-booked"></span> Booked</span>
             <span class="leg-item"><span class="leg-box leg-oversold"></span> Double Booked</span>
           </div>
@@ -88,6 +120,15 @@
 
         <!-- TAB 1: LIVE SEATS + SQL STREAM -->
         <div id="panel-seats">
+          <div class="tier-filter-bar">
+            <div class="filter-pills">
+              <button class="filter-pill active" data-tier="ALL" type="button">All Tiers</button>
+              <button class="filter-pill" data-tier="VIP" type="button">VIP (₹5,000)</button>
+              <button class="filter-pill" data-tier="PREMIUM" type="button">Premium (₹3,500)</button>
+              <button class="filter-pill" data-tier="STANDARD" type="button">Standard (₹1.5k–1.8k)</button>
+            </div>
+          </div>
+
           <div class="stage-screen">STAGE / SCREEN THIS WAY</div>
 
           <div id="stadium-rows" class="seat-rows-wrap">
@@ -95,7 +136,10 @@
           </div>
 
           <div class="sql-box">
-            <span class="sql-box-title">LIVE SQL TRANSACTION LOG (Click any green seat to hold it, or run 500-user simulation)</span>
+            <div class="sql-box-head">
+              <span class="sql-box-title">LIVE SQL TRANSACTION LOG</span>
+              <button id="btn-copy-sql" class="btn-small" type="button">📋 Copy SQL</button>
+            </div>
             <div id="sql-stream" class="sql-stream"></div>
           </div>
         </div>
@@ -135,6 +179,13 @@
 
           <div id="forensic-list" class="forensic-box">
             <div class="forensic-ok">✅ No double-booked seats found.</div>
+          </div>
+
+          <div class="forensic-box">
+            <span class="sql-box-title">RECENT CONFIRMED BOOKINGS</span>
+            <div id="recent-bookings-list">
+              <div class="forensic-ok">No bookings yet. Select seats or run a simulation.</div>
+            </div>
           </div>
 
           <div class="explain-head">

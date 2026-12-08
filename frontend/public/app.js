@@ -1,22 +1,41 @@
 /**
- * Flash-Seat: Clean Interactive Seat Matrix, SQL Stream & Report Controller
+ * Flash-Seat: Interactive Seat Selection, Booking Cart, Live Countdown & SQL Telemetry
  */
 
 document.addEventListener("DOMContentLoaded", () => {
   let activeMode = 'SKIP_LOCKED';
+  let simBotCount = 500;
+  let activeTierFilter = 'ALL';
+  let cachedSeats = [];
+  let timerInterval = null;
+  let toastTimeout = null;
 
   const headerModePill = document.getElementById("header-mode-pill");
+  const toastBanner = document.getElementById("toast-banner");
+
   const valAvailable = document.getElementById("val-available");
   const valOversell = document.getElementById("val-oversell");
   const valDeadlocks = document.getElementById("val-deadlocks");
   const valLatency = document.getElementById("val-latency");
 
+  // Cart elements
+  const cartTimer = document.getElementById("cart-timer");
+  const cartChips = document.getElementById("cart-chips");
+  const cartTotal = document.getElementById("cart-total");
+  const btnConfirmBooking = document.getElementById("btn-confirm-booking");
+  const btnClearCart = document.getElementById("btn-clear-cart");
+
+  // Controls
   const btnProdMode = document.getElementById("btn-prod-mode");
   const btnNaiveMode = document.getElementById("btn-naive-mode");
   const modeHint = document.getElementById("mode-hint");
+  const simCountBtns = document.querySelectorAll(".sim-count-btn");
+  const filterPills = document.querySelectorAll(".filter-pill");
   const btnLaunchSim = document.getElementById("btn-launch-sim");
   const btnResetSeats = document.getElementById("btn-reset-seats");
+  const btnCopySql = document.getElementById("btn-copy-sql");
 
+  // Tabs
   const tabSeats = document.getElementById("tab-seats");
   const tabReport = document.getElementById("tab-report");
   const seatsLegend = document.getElementById("seats-legend");
@@ -32,6 +51,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const rDuplicates = document.getElementById("r-duplicates");
   const reportTierBody = document.getElementById("report-tier-body");
   const forensicList = document.getElementById("forensic-list");
+  const recentBookingsList = document.getElementById("recent-bookings-list");
   const speedBadge = document.getElementById("speed-badge");
   const btnRunExplain = document.getElementById("btn-run-explain");
   const exBadType = document.getElementById("ex-bad-type");
@@ -53,6 +73,15 @@ document.addEventListener("DOMContentLoaded", () => {
     el.className = cls;
     el.textContent = text;
     return el;
+  }
+
+  function showToast(message, isWarn = false) {
+    if (toastTimeout) clearTimeout(toastTimeout);
+    toastBanner.textContent = message;
+    toastBanner.className = isWarn ? "toast-banner is-warn" : "toast-banner";
+    toastTimeout = setTimeout(() => {
+      toastBanner.classList.add("hidden");
+    }, 4500);
   }
 
   function switchTab(target) {
@@ -77,6 +106,7 @@ document.addEventListener("DOMContentLoaded", () => {
   tabReport.onclick = () => switchTab('report');
   btnRunExplain.onclick = () => loadExplain();
 
+  // Mode Toggle
   function setMode(mode) {
     activeMode = mode;
     if (mode === 'SKIP_LOCKED') {
@@ -84,7 +114,7 @@ document.addEventListener("DOMContentLoaded", () => {
       btnNaiveMode.className = "mode-btn";
       headerModePill.textContent = "MODE: SAFE BOOKING (SKIP LOCKED)";
       headerModePill.className = "status-pill";
-      modeHint.textContent = "Safe Mode: Uses FOR UPDATE SKIP LOCKED. 500 users booking at once will never get the same seat.";
+      modeHint.textContent = "Safe Mode: Uses FOR UPDATE SKIP LOCKED. Concurrent users never get the same seat.";
     } else {
       btnNaiveMode.className = "mode-btn active-unsafe";
       btnProdMode.className = "mode-btn";
@@ -97,6 +127,40 @@ document.addEventListener("DOMContentLoaded", () => {
 
   btnProdMode.onclick = () => setMode('SKIP_LOCKED');
   btnNaiveMode.onclick = () => setMode('NAIVE');
+
+  // Sim user count selector
+  simCountBtns.forEach(btn => {
+    btn.onclick = () => {
+      simCountBtns.forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      simBotCount = Number(btn.dataset.count) || 500;
+      btnLaunchSim.textContent = `👥 Simulate ${simBotCount} Users Booking`;
+    };
+  });
+
+  // Tier filter pills
+  filterPills.forEach(pill => {
+    pill.onclick = () => {
+      filterPills.forEach(p => p.classList.remove("active"));
+      pill.classList.add("active");
+      activeTierFilter = pill.dataset.tier || 'ALL';
+      renderRows(cachedSeats);
+    };
+  });
+
+  // Copy SQL button
+  btnCopySql.onclick = async () => {
+    const text = Array.from(sqlStream.querySelectorAll('.sql-line'))
+      .map(el => el.textContent)
+      .join('\n');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        btnCopySql.textContent = "✅ Copied!";
+        setTimeout(() => { btnCopySql.textContent = "📋 Copy SQL"; }, 2000);
+      }
+    } catch (_) {}
+  };
 
   function renderDefaultSql(mode) {
     sqlStream.textContent = '';
@@ -128,7 +192,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const json = await res.json();
       if (!json.success) return;
 
-      renderRows(json.data.seats);
+      cachedSeats = json.data.seats;
+      renderRows(cachedSeats);
+      renderCart(cachedSeats);
       updateStats(json.data.metrics);
 
       if (!panelReport.classList.contains("hidden")) {
@@ -142,7 +208,6 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderRows(seats) {
     stadiumRows.textContent = '';
 
-    // Group seats by rowLabel (A, B, C, D) and sort by colNumber (1..12)
     const grouped = new Map();
     for (const rowKey of ['A', 'B', 'C', 'D']) {
       grouped.set(rowKey, []);
@@ -174,13 +239,18 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.className = "seat-btn";
         btn.textContent = seat.seatNumber;
 
+        if (activeTierFilter !== 'ALL' && seat.tier !== activeTierFilter) {
+          btn.classList.add("seat-dimmed");
+        }
+
         if (seat.status === 'AVAILABLE') {
           btn.classList.add("seat-avail");
-          btn.title = `${seat.seatNumber} (${seat.tier} ₹${seat.price}) — Click to Hold for 8 mins`;
-          btn.onclick = () => holdSeat(seat.id);
+          btn.title = `${seat.seatNumber} (${seat.tier} ₹${seat.price}) — Click to Select`;
+          btn.onclick = () => holdSeat(seat);
         } else if (seat.status === 'HELD') {
           btn.classList.add("seat-held");
-          btn.title = `${seat.seatNumber} — Temporarily Held (8 min TTL)`;
+          btn.title = `${seat.seatNumber} (Selected) — Click again to Unselect`;
+          btn.onclick = () => releaseSeat(seat);
         } else if (seat.bookingCount > 1) {
           btn.classList.add("seat-oversold");
           btn.title = `${seat.seatNumber} — DOUBLE BOOKED ${seat.bookingCount} TIMES!`;
@@ -200,6 +270,77 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function renderCart(seats) {
+    const heldSeats = seats.filter(s => s.status === 'HELD');
+    cartChips.textContent = '';
+
+    if (heldSeats.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "cart-empty";
+      empty.textContent = "Click any green seat to select (click yellow to unselect).";
+      cartChips.appendChild(empty);
+      cartTotal.textContent = "₹0";
+      btnConfirmBooking.disabled = true;
+      btnClearCart.disabled = true;
+      cartTimer.classList.add("hidden");
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+      return;
+    }
+
+    let total = 0;
+    let earliestExpiry = Infinity;
+
+    for (const seat of heldSeats) {
+      total += Number(seat.price) || 0;
+      if (seat.heldExpiresAt) {
+        const exp = new Date(seat.heldExpiresAt).getTime();
+        if (exp < earliestExpiry) earliestExpiry = exp;
+      }
+
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "cart-chip";
+      chip.title = `Click to unselect ${seat.seatNumber}`;
+      chip.textContent = `${seat.seatNumber} (₹${seat.price}) ×`;
+      chip.onclick = () => releaseSeat(seat);
+      cartChips.appendChild(chip);
+    }
+
+    cartTotal.textContent = `₹${total.toLocaleString('en-IN')}`;
+    btnConfirmBooking.disabled = false;
+    btnClearCart.disabled = false;
+
+    if (earliestExpiry < Infinity) {
+      startCartCountdown(earliestExpiry);
+    }
+  }
+
+  function startCartCountdown(expiryMs) {
+    if (timerInterval) clearInterval(timerInterval);
+
+    const update = () => {
+      const rem = expiryMs - Date.now();
+      if (rem <= 0) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        cartTimer.classList.add("hidden");
+        loadSeats();
+        return;
+      }
+      const totalSec = Math.floor(rem / 1000);
+      const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const secs = String(totalSec % 60).padStart(2, '0');
+      cartTimer.textContent = `⏳ ${mins}:${secs}`;
+      cartTimer.classList.remove("hidden");
+    };
+
+    update();
+    timerInterval = setInterval(update, 1000);
+  }
+
   function updateStats(metrics) {
     if (!metrics) return;
 
@@ -212,40 +353,104 @@ document.addEventListener("DOMContentLoaded", () => {
     valDeadlocks.className = metrics.deadlocks > 0 ? "stat-val is-bad" : "stat-val is-amber";
   }
 
-  async function holdSeat(seatId) {
+  async function holdSeat(seat) {
     try {
-      const res = await fetch(`/api/v1/seats/${seatId}/hold`, {
+      const res = await fetch(`/api/v1/seats/${seat.id}/hold`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: `user_${Date.now()}` })
+        body: JSON.stringify({ userId: `user_web` })
       });
       const json = await res.json();
-      if (json.success) loadSeats();
+      if (json.success) {
+        showToast(`🟡 Selected seat ${seat.seatNumber} (₹${seat.price}) — Held for 8 minutes.`);
+        loadSeats();
+      } else {
+        showToast(json.error?.message || "Could not select seat.", true);
+      }
     } catch (err) {
       console.error("Hold error:", err);
     }
   }
 
+  async function releaseSeat(seat) {
+    try {
+      const res = await fetch(`/api/v1/seats/${seat.id}/release`, {
+        method: 'POST'
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`🟢 Unselected seat ${seat.seatNumber} — Back to Available.`);
+        loadSeats();
+      }
+    } catch (err) {
+      console.error("Release error:", err);
+    }
+  }
+
+  btnConfirmBooking.onclick = async () => {
+    const heldIds = cachedSeats.filter(s => s.status === 'HELD').map(s => s.id);
+    if (heldIds.length === 0) return;
+
+    btnConfirmBooking.disabled = true;
+    btnConfirmBooking.textContent = "⏳ Confirming...";
+
+    try {
+      const res = await fetch('/api/v1/seats/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seatIds: heldIds, userId: 'user_web' })
+      });
+      const json = await res.json();
+      if (json.success) {
+        const d = json.data;
+        showToast(`✅ Booking Confirmed! Ref: ${d.bookingReference} | Seats: ${d.seats.join(', ')} | Paid: ₹${d.totalAmount.toLocaleString('en-IN')}`);
+        loadSeats();
+      } else {
+        showToast(json.error?.message || "Booking failed.", true);
+        loadSeats();
+      }
+    } catch (err) {
+      console.error("Confirm error:", err);
+    } finally {
+      btnConfirmBooking.textContent = "💳 Confirm & Book";
+    }
+  };
+
+  btnClearCart.onclick = async () => {
+    const heldSeats = cachedSeats.filter(s => s.status === 'HELD');
+    if (heldSeats.length === 0) return;
+    await Promise.all(heldSeats.map(s => fetch(`/api/v1/seats/${s.id}/release`, { method: 'POST' })));
+    showToast(`🟢 Cleared ${heldSeats.length} selected seat(s).`);
+    loadSeats();
+  };
+
   btnLaunchSim.onclick = async () => {
     btnLaunchSim.disabled = true;
-    btnLaunchSim.textContent = "⏳ Simulating 500 Users...";
+    btnLaunchSim.textContent = `⏳ Simulating ${simBotCount} Users...`;
     try {
       const res = await fetch('/api/v1/attack/launch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: activeMode, botCount: 500 })
+        body: JSON.stringify({ mode: activeMode, botCount: simBotCount })
       });
       const json = await res.json();
       if (json.success) {
         valLatency.textContent = `${json.data.avgLatencyMs} ms`;
         updateStats(json.data.metrics);
         loadSeats();
+
+        const m = json.data.metrics;
+        if (m.duplicateBookings > 0) {
+          showToast(`⚠️ Normal Mode Failed: ${m.duplicateBookings} double-bookings (${m.oversellRate}) & ${m.deadlocks} SQL deadlocks!`, true);
+        } else {
+          showToast(`✅ Safe Mode Success: ${simBotCount} users processed with 0 double-bookings & 0 deadlocks!`);
+        }
       }
     } catch (err) {
       console.error("Simulation error:", err);
     } finally {
       btnLaunchSim.disabled = false;
-      btnLaunchSim.textContent = "👥 Simulate 500 Users Booking";
+      btnLaunchSim.textContent = `👥 Simulate ${simBotCount} Users Booking`;
     }
   };
 
@@ -254,6 +459,7 @@ document.addEventListener("DOMContentLoaded", () => {
       await fetch('/api/v1/seats/reset', { method: 'POST' });
       valLatency.textContent = "< 1.2 ms";
       renderDefaultSql(activeMode);
+      showToast("🔄 All 48 seats reset to Available.");
       loadSeats();
     } catch (err) {
       console.error("Reset error:", err);
@@ -266,7 +472,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const json = await res.json();
       if (!json.success) return;
 
-      const { summary, tierBreakdown, oversellForensics } = json.data;
+      const { summary, tierBreakdown, oversellForensics, recentBookings } = json.data;
       rRevenue.textContent = `₹${summary.totalRevenue.toLocaleString('en-IN')}`;
       rBookings.textContent = String(summary.totalBookings);
       rDuplicates.textContent = String(summary.oversoldSeatsCount);
@@ -303,6 +509,21 @@ document.addEventListener("DOMContentLoaded", () => {
           bad.className = "forensic-bad";
           bad.textContent = `🚨 Seat ${item.seatNumber} (${item.tier}) booked ${item.totalBookings}x by: ${item.users.join(', ')}`;
           forensicList.appendChild(bad);
+        }
+      }
+
+      recentBookingsList.textContent = '';
+      if (!recentBookings || recentBookings.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "forensic-ok";
+        empty.textContent = "No bookings yet. Select seats or run a simulation.";
+        recentBookingsList.appendChild(empty);
+      } else {
+        for (const b of recentBookings) {
+          const row = document.createElement("div");
+          row.className = "forensic-ok";
+          row.textContent = `🎫 ${b.bookingReference} | Seat ${b.seatNumber} (${b.tier}) | ₹${b.price} | ${b.userId}`;
+          recentBookingsList.appendChild(row);
         }
       }
     } catch (err) {

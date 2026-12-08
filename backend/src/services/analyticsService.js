@@ -97,6 +97,18 @@ class AnalyticsService {
       fillRatePct: r.capacity > 0 ? Number(((r.booked * 100) / r.capacity).toFixed(1)) : 0
     }));
 
+    const recentBookings = bookings
+      .slice(-10)
+      .reverse()
+      .map(b => ({
+        bookingReference: b.bookingReference,
+        seatNumber: b.seatNumber,
+        tier: b.tier,
+        price: b.price,
+        userId: b.userId,
+        createdAt: b.createdAt
+      }));
+
     return {
       summary: {
         totalRevenue,
@@ -106,7 +118,8 @@ class AnalyticsService {
       },
       tierBreakdown,
       oversellForensics,
-      rowSummary
+      rowSummary,
+      recentBookings
     };
   }
 

@@ -132,9 +132,127 @@ class ProductionBookingService {
 
     return {
       success: true,
+      seatId: seat.id,
       seatNumber: seat.seatNumber,
       heldExpiresAt: seat.heldExpiresAt
     };
+  }
+
+  // Unselect / Release a HELD seat back to AVAILABLE
+  async releaseSeatManual(seatId) {
+    const seat = db.seats.find(s => s.id === Number(seatId));
+    if (!seat) return { success: false, reason: "NOT_FOUND" };
+    if (seat.status !== 'HELD') return { success: false, reason: "NOT_HELD" };
+    if (db.activeLocks.has(seat.id)) return { success: false, reason: "LOCKED_BY_TX" };
+
+    seat.status = 'AVAILABLE';
+    seat.heldByUserId = null;
+    seat.heldAt = null;
+    seat.heldExpiresAt = null;
+    seat.version += 1;
+
+    db.emit('telemetry', {
+      threadId: 'HTTP-CLIENT',
+      txId: `TX-REL-${seat.seatNumber}`,
+      queryText: `UPDATE seats SET status = 'AVAILABLE', held_by_user_id = NULL, held_expires_at = NULL WHERE id = ${seat.id} AND status = 'HELD';`,
+      executionTimeMs: 0.42,
+      lockMode: 'ROW_RELEASED',
+      status: 'RELEASED'
+    });
+
+    return {
+      success: true,
+      seatId: seat.id,
+      seatNumber: seat.seatNumber
+    };
+  }
+
+  // Confirm & Book HELD seats atomically (HELD -> BOOKED + INSERT INTO bookings)
+  async confirmHeldSeats(seatIds, userId) {
+    const start = process.hrtime.bigint();
+    const uniqueIds = [...new Set(seatIds.map(Number))].filter(id => Number.isInteger(id) && id > 0);
+    if (uniqueIds.length === 0) {
+      return { success: false, reason: "NO_SEATS_SELECTED" };
+    }
+
+    const targetSeats = [];
+    const now = Date.now();
+
+    // Acquire exclusive locks on all target seats in sorted ID order (prevents deadlocks!)
+    uniqueIds.sort((a, b) => a - b);
+    for (const id of uniqueIds) {
+      if (db.activeLocks.has(id)) {
+        return { success: false, reason: "CONCURRENT_LOCK" };
+      }
+    }
+
+    for (const id of uniqueIds) {
+      db.activeLocks.add(id);
+    }
+
+    try {
+      for (const id of uniqueIds) {
+        const seat = db.seats.find(s => s.id === id);
+        if (!seat) return { success: false, reason: "NOT_FOUND" };
+        if (seat.status !== 'HELD') return { success: false, reason: `SEAT_${seat.seatNumber}_NOT_HELD` };
+        if (seat.heldExpiresAt && now >= new Date(seat.heldExpiresAt).getTime()) {
+          seat.status = 'AVAILABLE';
+          seat.heldByUserId = null;
+          seat.heldAt = null;
+          seat.heldExpiresAt = null;
+          return { success: false, reason: `SEAT_${seat.seatNumber}_EXPIRED` };
+        }
+        targetSeats.push(seat);
+      }
+
+      const bookingRef = `BK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      let totalAmount = 0;
+
+      for (const seat of targetSeats) {
+        seat.status = 'BOOKED';
+        seat.heldByUserId = userId;
+        seat.heldAt = null;
+        seat.heldExpiresAt = null;
+        seat.version += 1;
+        totalAmount += Number(seat.price);
+
+        db.bookings.push({
+          id: db.bookings.length + 1,
+          bookingReference: `${bookingRef}-${seat.seatNumber}`,
+          userId,
+          seatId: seat.id,
+          seatNumber: seat.seatNumber,
+          tier: seat.tier,
+          price: seat.price,
+          createdAt: new Date()
+        });
+      }
+
+      const latencyMs = Number(process.hrtime.bigint() - start) / 1e6;
+      const seatListStr = targetSeats.map(s => s.seatNumber).join(', ');
+      const idListStr = targetSeats.map(s => s.id).join(', ');
+
+      db.emit('telemetry', {
+        threadId: 'HTTP-CLIENT',
+        txId: `TX-BOOK-${bookingRef}`,
+        queryText: `START TRANSACTION; UPDATE seats SET status = 'BOOKED' WHERE id IN (${idListStr}); INSERT INTO bookings ...; COMMIT; -- Booked [${seatListStr}] (${bookingRef})`,
+        executionTimeMs: Number(latencyMs.toFixed(3)),
+        lockMode: 'EXCLUSIVE_X_LOCK',
+        status: 'BOOKING_CONFIRMED'
+      });
+
+      return {
+        success: true,
+        bookingReference: bookingRef,
+        seats: targetSeats.map(s => s.seatNumber),
+        totalAmount,
+        latencyMs: Number(latencyMs.toFixed(2))
+      };
+    } finally {
+      for (const id of uniqueIds) {
+        db.activeLocks.delete(id);
+      }
+    }
   }
 }
 

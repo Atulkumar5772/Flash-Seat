@@ -135,6 +135,34 @@ async function runTests() {
       assert.strictEqual(res.body.data.indexed.keyUsed, "idx_seat_status_lookup (event_id, status, tier)");
       assert.ok(res.body.data.unindexed.rowsExaminedPerQuery > res.body.data.indexed.rowsExaminedPerQuery);
     });
+
+    // 9. Manual Select -> Unselect -> Select -> Confirm & Book Lifecycle
+    await test("Manual seat select (hold), unselect (release), and confirm booking lifecycle", async () => {
+      await request(port, 'POST', '/api/v1/seats/reset');
+
+      // Hold seat 1 (A1) and seat 2 (A2)
+      const h1 = await request(port, 'POST', '/api/v1/seats/1/hold', { userId: 'tester' });
+      const h2 = await request(port, 'POST', '/api/v1/seats/2/hold', { userId: 'tester' });
+      assert.strictEqual(h1.status, 200);
+      assert.strictEqual(h2.status, 200);
+
+      // Unselect seat 2 (A2)
+      const rel = await request(port, 'POST', '/api/v1/seats/2/release');
+      assert.strictEqual(rel.status, 200);
+
+      // Confirm booking for seat 1 (A1)
+      const conf = await request(port, 'POST', '/api/v1/seats/confirm', {
+        seatIds: [1],
+        userId: 'tester'
+      });
+      assert.strictEqual(conf.status, 201);
+      assert.strictEqual(conf.body.data.seats[0], 'A1');
+      assert.strictEqual(conf.body.data.totalAmount, 5000);
+
+      // Trying to release a BOOKED seat must fail (409)
+      const relBooked = await request(port, 'POST', '/api/v1/seats/1/release');
+      assert.strictEqual(relBooked.status, 409);
+    });
   } finally {
     if (app.locals.rateLimiter) app.locals.rateLimiter.stop();
     await new Promise(resolve => server.close(resolve));
