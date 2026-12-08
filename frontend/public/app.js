@@ -1,221 +1,278 @@
 /**
- * Flash-Seat: Frontend Stadium HUD, SQL Analytics & EXPLAIN Telemetry Controller
+ * Flash-Seat: Clean Interactive Seat Matrix, SQL Stream & Report Controller
  */
 
 document.addEventListener("DOMContentLoaded", () => {
   let activeMode = 'SKIP_LOCKED';
-  const stadiumGrid = document.getElementById("stadium-grid");
-  const codeStream = document.getElementById("code-stream");
-  const modeCrumb = document.getElementById("mode-crumb");
 
-  const btnProdMode = document.getElementById("btn-prod-mode");
-  const btnNaiveMode = document.getElementById("btn-naive-mode");
-  const btnLaunchAttack = document.getElementById("btn-launch-attack");
-  const btnPurgeSeats = document.getElementById("btn-purge-seats");
-
+  const headerModePill = document.getElementById("header-mode-pill");
+  const valAvailable = document.getElementById("val-available");
   const valOversell = document.getElementById("val-oversell");
   const valDeadlocks = document.getElementById("val-deadlocks");
   const valLatency = document.getElementById("val-latency");
-  const valBots = document.getElementById("val-bots");
-  const tileOversell = document.getElementById("tile-oversell");
 
-  // HUD Tabs
-  const tabMatrix = document.getElementById("tab-matrix");
-  const tabAnalytics = document.getElementById("tab-analytics");
-  const tabExplain = document.getElementById("tab-explain");
-  const panelMatrix = document.getElementById("panel-matrix");
-  const panelAnalytics = document.getElementById("panel-analytics");
-  const panelExplain = document.getElementById("panel-explain");
+  const btnProdMode = document.getElementById("btn-prod-mode");
+  const btnNaiveMode = document.getElementById("btn-naive-mode");
+  const modeHint = document.getElementById("mode-hint");
+  const btnLaunchSim = document.getElementById("btn-launch-sim");
+  const btnResetSeats = document.getElementById("btn-reset-seats");
 
-  // Analytics elements
-  const aTotalRev = document.getElementById("a-total-rev");
-  const aTotalBookings = document.getElementById("a-total-bookings");
-  const aOversoldSeats = document.getElementById("a-oversold-seats");
-  const analyticsTierBody = document.getElementById("analytics-tier-body");
+  const tabSeats = document.getElementById("tab-seats");
+  const tabReport = document.getElementById("tab-report");
+  const seatsLegend = document.getElementById("seats-legend");
+  const panelSeats = document.getElementById("panel-seats");
+  const panelReport = document.getElementById("panel-report");
+
+  const stadiumRows = document.getElementById("stadium-rows");
+  const sqlStream = document.getElementById("sql-stream");
+
+  // Report elements
+  const rRevenue = document.getElementById("r-revenue");
+  const rBookings = document.getElementById("r-bookings");
+  const rDuplicates = document.getElementById("r-duplicates");
+  const reportTierBody = document.getElementById("report-tier-body");
   const forensicList = document.getElementById("forensic-list");
-
-  // EXPLAIN elements
+  const speedBadge = document.getElementById("speed-badge");
   const btnRunExplain = document.getElementById("btn-run-explain");
-  const explainSpeedup = document.getElementById("explain-speedup");
   const exBadType = document.getElementById("ex-bad-type");
-  const exBadKey = document.getElementById("ex-bad-key");
   const exBadRows = document.getElementById("ex-bad-rows");
   const exBadMs = document.getElementById("ex-bad-ms");
-  const exBadPlan = document.getElementById("ex-bad-plan");
   const exGoodType = document.getElementById("ex-good-type");
-  const exGoodKey = document.getElementById("ex-good-key");
   const exGoodRows = document.getElementById("ex-good-rows");
   const exGoodMs = document.getElementById("ex-good-ms");
-  const exGoodPlan = document.getElementById("ex-good-plan");
+
+  const ROW_LABELS = {
+    A: { title: "ROW A", sub: "VIP · ₹5,000" },
+    B: { title: "ROW B", sub: "PREM · ₹3,500" },
+    C: { title: "ROW C", sub: "STD · ₹1,800" },
+    D: { title: "ROW D", sub: "STD · ₹1,500" }
+  };
+
+  function createSpan(cls, text) {
+    const el = document.createElement("span");
+    el.className = cls;
+    el.textContent = text;
+    return el;
+  }
 
   function switchTab(target) {
-    [tabMatrix, tabAnalytics, tabExplain].forEach(t => t.classList.remove("active"));
-    [panelMatrix, panelAnalytics, panelExplain].forEach(p => p.classList.add("hidden"));
-
-    if (target === 'analytics') {
-      tabAnalytics.classList.add("active");
-      panelAnalytics.classList.remove("hidden");
-      loadAnalytics();
-    } else if (target === 'explain') {
-      tabExplain.classList.add("active");
-      panelExplain.classList.remove("hidden");
-      loadExplainBenchmark();
+    if (target === 'report') {
+      tabSeats.classList.remove("active");
+      tabReport.classList.add("active");
+      panelSeats.classList.add("hidden");
+      seatsLegend.classList.add("hidden");
+      panelReport.classList.remove("hidden");
+      loadReport();
+      loadExplain();
     } else {
-      tabMatrix.classList.add("active");
-      panelMatrix.classList.remove("hidden");
+      tabReport.classList.remove("active");
+      tabSeats.classList.add("active");
+      panelReport.classList.add("hidden");
+      panelSeats.classList.remove("hidden");
+      seatsLegend.classList.remove("hidden");
     }
   }
 
-  tabMatrix.onclick = () => switchTab('matrix');
-  tabAnalytics.onclick = () => switchTab('analytics');
-  tabExplain.onclick = () => switchTab('explain');
-  btnRunExplain.onclick = () => loadExplainBenchmark();
+  tabSeats.onclick = () => switchTab('seats');
+  tabReport.onclick = () => switchTab('report');
+  btnRunExplain.onclick = () => loadExplain();
 
-  // MODE SWITCHING
-  btnProdMode.onclick = () => {
-    activeMode = 'SKIP_LOCKED';
-    btnProdMode.className = "seg-btn active-prod";
-    btnNaiveMode.className = "seg-btn";
-    modeCrumb.textContent = "SKIP_LOCKED";
-    modeCrumb.className = "path-code";
-    renderStaticPipeline("SKIP_LOCKED");
-  };
-
-  btnNaiveMode.onclick = () => {
-    activeMode = 'NAIVE';
-    btnNaiveMode.className = "seg-btn active-naive";
-    btnProdMode.className = "seg-btn";
-    modeCrumb.textContent = "NAIVE_UNLOCKED (BROKEN)";
-    modeCrumb.className = "path-code";
-    renderStaticPipeline("NAIVE");
-  };
-
-  function createSqlSpan(className, text) {
-    const span = document.createElement("span");
-    span.className = className;
-    span.textContent = text;
-    return span;
+  function setMode(mode) {
+    activeMode = mode;
+    if (mode === 'SKIP_LOCKED') {
+      btnProdMode.className = "mode-btn active-safe";
+      btnNaiveMode.className = "mode-btn";
+      headerModePill.textContent = "MODE: SAFE BOOKING (SKIP LOCKED)";
+      headerModePill.className = "status-pill";
+      modeHint.textContent = "Safe Mode: Uses FOR UPDATE SKIP LOCKED. 500 users booking at once will never get the same seat.";
+    } else {
+      btnNaiveMode.className = "mode-btn active-unsafe";
+      btnProdMode.className = "mode-btn";
+      headerModePill.textContent = "MODE: NORMAL BOOKING (NO LOCK)";
+      headerModePill.className = "status-pill is-unsafe";
+      modeHint.textContent = "Normal Mode (Buggy): Reads without row locks. Multiple users grab the same seat causing double bookings and SQL deadlocks!";
+    }
+    renderDefaultSql(mode);
   }
 
-  function renderStaticPipeline(mode) {
-    codeStream.textContent = '';
+  btnProdMode.onclick = () => setMode('SKIP_LOCKED');
+  btnNaiveMode.onclick = () => setMode('NAIVE');
+
+  function renderDefaultSql(mode) {
+    sqlStream.textContent = '';
     const lines = mode === 'SKIP_LOCKED'
       ? [
           [['c-kw', 'START TRANSACTION;']],
-          [['c-kw', 'SELECT '], ['c-str', 'seat_id, tier, price '], ['c-kw', 'FROM '], ['c-str', 'event_seats']],
-          [['c-kw', '  WHERE '], ['c-str', "status = 'AVAILABLE' "], ['c-kw', 'AND '], ['c-num', 'section_id = 4']],
-          [['c-kw', '  FOR UPDATE SKIP LOCKED LIMIT '], ['c-num', '1;']],
-          [['c-kw', 'UPDATE '], ['c-str', "event_seats SET status = 'HELD', held_expires_at = NOW() + INTERVAL 8 MINUTE WHERE seat_id = 42;"]],
-          [['c-kw', 'COMMIT; '], ['c-cmt', '-- Lock released in 0.82ms. ZERO queue block.']]
+          [['c-kw', 'SELECT '], ['c-str', 'id, seat_number, price '], ['c-kw', 'FROM '], ['c-str', "seats WHERE status = 'AVAILABLE' "], ['c-kw', 'LIMIT 1 FOR UPDATE SKIP LOCKED;']],
+          [['c-kw', 'UPDATE '], ['c-str', "seats SET status = 'BOOKED' WHERE id = ?; "], ['c-kw', 'COMMIT; '], ['c-cmt', '-- 0% double booking']]
         ]
       : [
           [['c-kw', 'START TRANSACTION;']],
-          [['c-kw', 'SELECT '], ['c-str', 'seat_id, tier, price '], ['c-kw', 'FROM '], ['c-cmt', 'event_seats -- UNLOCKED!']],
-          [['c-kw', '  WHERE '], ['c-str', "status = 'AVAILABLE' "], ['c-kw', 'LIMIT '], ['c-num', '1;']],
-          [['c-err', '  -- Race Condition Window: 15ms delay allows 50 threads to read seat #42!']],
-          [['c-kw', 'UPDATE '], ['c-str', "event_seats SET status = 'BOOKED' WHERE seat_id = 42;"]],
-          [['c-err', '[ERROR 1213] Deadlock found when trying to get lock. Duplicate oversell!']]
+          [['c-kw', 'SELECT '], ['c-str', 'id, seat_number '], ['c-kw', 'FROM '], ['c-str', "seats WHERE status = 'AVAILABLE' LIMIT 1; "], ['c-err', '-- NO ROW LOCK!']],
+          [['c-kw', 'UPDATE '], ['c-str', "seats SET status = 'BOOKED' WHERE id = ?; "], ['c-err', '-- Multiple users overwrite the same seat!']]
         ];
 
     for (const parts of lines) {
       const div = document.createElement("div");
-      div.className = "sql-log-line";
+      div.className = "sql-line";
       for (const [cls, txt] of parts) {
-        div.appendChild(createSqlSpan(cls, txt));
+        div.appendChild(createSpan(cls, txt));
       }
-      codeStream.appendChild(div);
+      sqlStream.appendChild(div);
     }
   }
 
-  // FETCH & RENDER 48 STADIUM SEATS
-  async function loadStadiumState() {
+  async function loadSeats() {
     try {
       const res = await fetch('/api/v1/seats');
       const json = await res.json();
       if (!json.success) return;
 
-      renderStadiumMatrix(json.data.seats);
-      updateDashboardMetrics(json.data.metrics);
+      renderRows(json.data.seats);
+      updateStats(json.data.metrics);
 
-      if (!panelAnalytics.classList.contains("hidden")) {
-        loadAnalytics();
+      if (!panelReport.classList.contains("hidden")) {
+        loadReport();
       }
     } catch (err) {
-      console.error("Failed to load stadium:", err);
+      console.error("Failed to load seats:", err);
     }
   }
 
-  function renderStadiumMatrix(seats) {
-    stadiumGrid.textContent = '';
+  function renderRows(seats) {
+    stadiumRows.textContent = '';
 
+    // Group seats by rowLabel (A, B, C, D) and sort by colNumber (1..12)
+    const grouped = new Map();
+    for (const rowKey of ['A', 'B', 'C', 'D']) {
+      grouped.set(rowKey, []);
+    }
     for (const seat of seats) {
-      const seatBtn = document.createElement("button");
-      seatBtn.type = "button";
-      seatBtn.className = "stadium-seat";
+      if (grouped.has(seat.rowLabel)) {
+        grouped.get(seat.rowLabel).push(seat);
+      }
+    }
 
-      const r = seat.rowLabel;
-      if (r === 'A') seatBtn.classList.add("row-a-seat");
-      else if (r === 'B') seatBtn.classList.add("row-b-seat");
-      else if (r === 'C') seatBtn.classList.add("row-c-seat");
-      else seatBtn.classList.add("row-d-seat");
+    for (const [rowKey, rowSeats] of grouped.entries()) {
+      rowSeats.sort((a, b) => a.colNumber - b.colNumber);
 
-      if (seat.status === 'HELD') {
-        seatBtn.classList.add("is-held");
-      } else if (seat.status === 'BOOKED') {
-        seatBtn.classList.add("is-booked");
-        if (seat.bookingCount > 1) {
-          seatBtn.classList.add("is-oversold");
+      const rowEl = document.createElement("div");
+      rowEl.className = "seat-row";
+
+      const tagEl = document.createElement("div");
+      tagEl.className = "row-tag";
+      tagEl.textContent = ROW_LABELS[rowKey].title;
+      const subEl = document.createElement("span");
+      subEl.className = "row-tag-sub";
+      subEl.textContent = ROW_LABELS[rowKey].sub;
+      tagEl.appendChild(subEl);
+      rowEl.appendChild(tagEl);
+
+      for (const seat of rowSeats) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "seat-btn";
+        btn.textContent = seat.seatNumber;
+
+        if (seat.status === 'AVAILABLE') {
+          btn.classList.add("seat-avail");
+          btn.title = `${seat.seatNumber} (${seat.tier} ₹${seat.price}) — Click to Hold for 8 mins`;
+          btn.onclick = () => holdSeat(seat.id);
+        } else if (seat.status === 'HELD') {
+          btn.classList.add("seat-held");
+          btn.title = `${seat.seatNumber} — Temporarily Held (8 min TTL)`;
+        } else if (seat.bookingCount > 1) {
+          btn.classList.add("seat-oversold");
+          btn.title = `${seat.seatNumber} — DOUBLE BOOKED ${seat.bookingCount} TIMES!`;
           const badge = document.createElement("span");
-          badge.className = "oversell-badge-pill";
+          badge.className = "dup-badge";
           badge.textContent = `${seat.bookingCount}x`;
-          seatBtn.appendChild(badge);
+          btn.appendChild(badge);
+        } else {
+          btn.classList.add("seat-booked");
+          btn.title = `${seat.seatNumber} — Booked`;
         }
+
+        rowEl.appendChild(btn);
       }
 
-      seatBtn.appendChild(document.createTextNode(seat.seatNumber));
-
-      if (seat.status === 'AVAILABLE') {
-        seatBtn.onclick = () => manualReserveSeat(seat.id);
-      }
-
-      stadiumGrid.appendChild(seatBtn);
+      stadiumRows.appendChild(rowEl);
     }
   }
 
-  function updateDashboardMetrics(metrics) {
+  function updateStats(metrics) {
     if (!metrics) return;
 
-    valOversell.textContent = metrics.oversellRate || "0.00%";
-    if (metrics.duplicateBookings > 0) {
-      valOversell.className = "m-value m-val-red";
-      tileOversell.classList.add("is-bad");
-    } else {
-      valOversell.className = "m-value m-val-green";
-      tileOversell.classList.remove("is-bad");
-    }
+    valAvailable.textContent = `${metrics.available} / ${metrics.totalSeats}`;
 
-    valDeadlocks.textContent = `${metrics.deadlocks} Found`;
-    if (metrics.deadlocks > 0) {
-      valDeadlocks.className = "m-value m-val-red";
-    } else {
-      valDeadlocks.className = "m-value m-val-green";
+    valOversell.textContent = `${metrics.duplicateBookings} (${metrics.oversellRate})`;
+    valOversell.className = metrics.duplicateBookings > 0 ? "stat-val is-bad" : "stat-val";
+
+    valDeadlocks.textContent = String(metrics.deadlocks);
+    valDeadlocks.className = metrics.deadlocks > 0 ? "stat-val is-bad" : "stat-val is-amber";
+  }
+
+  async function holdSeat(seatId) {
+    try {
+      const res = await fetch(`/api/v1/seats/${seatId}/hold`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: `user_${Date.now()}` })
+      });
+      const json = await res.json();
+      if (json.success) loadSeats();
+    } catch (err) {
+      console.error("Hold error:", err);
     }
   }
 
-  // LOAD SQL ANALYTICS (WINDOW FUNCTIONS + HAVING > 1)
-  async function loadAnalytics() {
+  btnLaunchSim.onclick = async () => {
+    btnLaunchSim.disabled = true;
+    btnLaunchSim.textContent = "⏳ Simulating 500 Users...";
+    try {
+      const res = await fetch('/api/v1/attack/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: activeMode, botCount: 500 })
+      });
+      const json = await res.json();
+      if (json.success) {
+        valLatency.textContent = `${json.data.avgLatencyMs} ms`;
+        updateStats(json.data.metrics);
+        loadSeats();
+      }
+    } catch (err) {
+      console.error("Simulation error:", err);
+    } finally {
+      btnLaunchSim.disabled = false;
+      btnLaunchSim.textContent = "👥 Simulate 500 Users Booking";
+    }
+  };
+
+  btnResetSeats.onclick = async () => {
+    try {
+      await fetch('/api/v1/seats/reset', { method: 'POST' });
+      valLatency.textContent = "< 1.2 ms";
+      renderDefaultSql(activeMode);
+      loadSeats();
+    } catch (err) {
+      console.error("Reset error:", err);
+    }
+  };
+
+  async function loadReport() {
     try {
       const res = await fetch('/api/v1/analytics');
       const json = await res.json();
       if (!json.success) return;
 
       const { summary, tierBreakdown, oversellForensics } = json.data;
-      aTotalRev.textContent = `₹${summary.totalRevenue.toLocaleString('en-IN')}`;
-      aTotalBookings.textContent = String(summary.totalBookings);
-      aOversoldSeats.textContent = String(summary.oversoldSeatsCount);
-      aOversoldSeats.className = summary.oversoldSeatsCount > 0 ? "a-stat-val m-val-red" : "a-stat-val";
+      rRevenue.textContent = `₹${summary.totalRevenue.toLocaleString('en-IN')}`;
+      rBookings.textContent = String(summary.totalBookings);
+      rDuplicates.textContent = String(summary.oversoldSeatsCount);
+      rDuplicates.className = summary.oversoldSeatsCount > 0 ? "r-val is-bad" : "r-val";
 
-      analyticsTierBody.textContent = '';
+      reportTierBody.textContent = '';
       for (const row of tierBreakdown) {
         const tr = document.createElement("tr");
         const cells = [
@@ -231,154 +288,79 @@ document.addEventListener("DOMContentLoaded", () => {
           td.textContent = val;
           tr.appendChild(td);
         }
-        analyticsTierBody.appendChild(tr);
+        reportTierBody.appendChild(tr);
       }
 
       forensicList.textContent = '';
       if (oversellForensics.length === 0) {
-        const cleanDiv = document.createElement("div");
-        cleanDiv.className = "forensic-clean";
-        cleanDiv.textContent = "✅ 0 duplicate seat collisions detected (HAVING COUNT(*) > 1 returned empty set).";
-        forensicList.appendChild(cleanDiv);
+        const ok = document.createElement("div");
+        ok.className = "forensic-ok";
+        ok.textContent = "✅ No double-booked seats found (HAVING COUNT(*) > 1 is empty).";
+        forensicList.appendChild(ok);
       } else {
         for (const item of oversellForensics) {
-          const div = document.createElement("div");
-          div.className = "forensic-item";
-          div.textContent = `🚨 Seat ${item.seatNumber} (${item.tier}) sold ${item.totalBookings}x -> Users: ${item.users.join(', ')}`;
-          forensicList.appendChild(div);
+          const bad = document.createElement("div");
+          bad.className = "forensic-bad";
+          bad.textContent = `🚨 Seat ${item.seatNumber} (${item.tier}) booked ${item.totalBookings}x by: ${item.users.join(', ')}`;
+          forensicList.appendChild(bad);
         }
       }
     } catch (err) {
-      console.error("Failed to load analytics:", err);
+      console.error("Report error:", err);
     }
   }
 
-  // LOAD EXPLAIN ANALYZE BENCHMARK
-  async function loadExplainBenchmark() {
+  async function loadExplain() {
     btnRunExplain.disabled = true;
-    btnRunExplain.textContent = "⏳ Benchmarking 10,000 rows...";
+    btnRunExplain.textContent = "⏳ Testing...";
     try {
       const res = await fetch('/api/v1/analytics/explain');
       const json = await res.json();
       if (!json.success) return;
 
       const { speedupFactor, unindexed, indexed } = json.data;
-      explainSpeedup.textContent = `Speedup: ${speedupFactor} Faster`;
-
+      speedBadge.textContent = `Index Speedup: ${speedupFactor} Faster`;
       exBadType.textContent = unindexed.accessType;
-      exBadKey.textContent = unindexed.keyUsed || "NULL";
       exBadRows.textContent = String(unindexed.rowsExaminedPerQuery);
       exBadMs.textContent = `${unindexed.avgLatencyMs} ms`;
-      exBadPlan.textContent = unindexed.explainPlan;
-
       exGoodType.textContent = indexed.accessType;
-      exGoodKey.textContent = indexed.keyUsed;
       exGoodRows.textContent = String(indexed.rowsExaminedPerQuery);
       exGoodMs.textContent = `${indexed.avgLatencyMs} ms`;
-      exGoodPlan.textContent = indexed.explainPlan;
     } catch (err) {
-      console.error("EXPLAIN benchmark failed:", err);
+      console.error("Explain error:", err);
     } finally {
       btnRunExplain.disabled = false;
-      btnRunExplain.textContent = "⚡ Run 10k-Row Benchmark";
+      btnRunExplain.textContent = "⚡ Run Index Speed Test (10k Rows)";
     }
   }
 
-  // MANUAL SEAT HOLD (8 MINUTE TTL)
-  async function manualReserveSeat(seatId) {
-    try {
-      const res = await fetch(`/api/v1/seats/${seatId}/hold`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: `user_vip_${Date.now()}` })
-      });
-      const data = await res.json();
-      if (data.success) {
-        loadStadiumState();
-      }
-    } catch (err) {
-      console.error("Manual hold error:", err);
-    }
-  }
-
-  // ATTACK BUTTON
-  btnLaunchAttack.onclick = async () => {
-    btnLaunchAttack.disabled = true;
-    btnLaunchAttack.textContent = "⚡ Running 500 Bots...";
-
-    try {
-      const res = await fetch('/api/v1/attack/launch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: activeMode, botCount: 500 })
-      });
-      const json = await res.json();
-      if (json.success) {
-        valLatency.textContent = activeMode === 'SKIP_LOCKED' ? "< 1.2 ms" : `${json.data.avgLatencyMs} ms`;
-        updateDashboardMetrics(json.data.metrics);
-        loadStadiumState();
-      }
-    } catch (err) {
-      console.error("Attack failed:", err);
-    } finally {
-      btnLaunchAttack.disabled = false;
-      btnLaunchAttack.innerHTML = "<span>🚀 Launch 500 Bots Attack</span>";
-    }
-  };
-
-  // RESET BUTTON
-  btnPurgeSeats.onclick = async () => {
-    try {
-      await fetch('/api/v1/seats/reset', { method: 'POST' });
-      valLatency.textContent = "< 1.2 ms";
-      valBots.textContent = "500 Bots";
-      loadStadiumState();
-      renderStaticPipeline(activeMode);
-    } catch (err) {
-      console.error("Reset failed:", err);
-    }
-  };
-
-  // REAL-TIME SSE SQL PIPELINE STREAM (Safe DOM nodes, zero innerHTML)
   function listenSSE() {
     const sse = new EventSource('/api/v1/telemetry/stream');
-
     sse.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data);
         if (payload.type === 'SQL_LOG') {
-          pushStreamLine(payload);
+          const line = document.createElement("div");
+          line.className = "sql-line";
+          const isErr = payload.status === 'DEADLOCK_1213' || (payload.queryText && payload.queryText.includes('ERROR'));
+          const isLock = payload.lockMode && (payload.lockMode.includes('EXCLUSIVE') || payload.lockMode.includes('SKIP'));
+          const cls = isErr ? "c-err" : (isLock ? "c-kw" : "c-str");
+
+          line.appendChild(createSpan("c-cmt", `[${payload.timestamp || 'NOW'}] [${payload.threadId}] `));
+          line.appendChild(createSpan(cls, payload.queryText || ''));
+          sqlStream.appendChild(line);
+
+          while (sqlStream.children.length > 40) {
+            sqlStream.removeChild(sqlStream.firstChild);
+          }
+          sqlStream.scrollTop = sqlStream.scrollHeight;
         }
       } catch (_) {}
     };
-
-    sse.onerror = () => {
-      setTimeout(listenSSE, 3000);
-    };
+    sse.onerror = () => setTimeout(listenSSE, 3000);
   }
 
-  function pushStreamLine(log) {
-    const line = document.createElement("div");
-    line.className = "sql-log-line";
-
-    const isErr = log.status === 'DEADLOCK_1213' || (log.queryText && log.queryText.includes('ERROR'));
-    const isLock = log.lockMode && (log.lockMode.includes('EXCLUSIVE') || log.lockMode.includes('SKIP'));
-
-    let highlightClass = "c-str";
-    if (isErr) highlightClass = "c-err";
-    else if (isLock) highlightClass = "c-kw";
-
-    line.appendChild(createSqlSpan("c-cmt", `[${log.timestamp || 'NOW'}] [${log.threadId}] `));
-    line.appendChild(createSqlSpan(highlightClass, log.queryText || ''));
-    codeStream.appendChild(line);
-
-    while (codeStream.children.length > 50) {
-      codeStream.removeChild(codeStream.firstChild);
-    }
-    codeStream.scrollTop = codeStream.scrollHeight;
-  }
-
-  // INITIALIZE
-  loadStadiumState();
+  renderDefaultSql('SKIP_LOCKED');
+  loadSeats();
   listenSSE();
 });

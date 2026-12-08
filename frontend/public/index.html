@@ -3,209 +3,157 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Flash-Seat — High-Concurrency Zero-Overselling Inventory Engine & SQL Transaction Visualizer">
-  <title>Flash-Seat — Database Internals & Concurrency</title>
+  <meta name="description" content="Flash-Seat — SQL Row-Locking Seat Booking Simulator & Analytics">
+  <title>Flash-Seat — Ticket Booking Concurrency Simulator</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
-  <div class="window-chassis">
-    <!-- TOP STATUS BAR (EXACT SCREENSHOT MATCH) -->
-    <header class="top-nav">
-      <div class="traffic-dots">
-        <span class="t-dot t-red"></span>
-        <span class="t-dot t-yellow"></span>
-        <span class="t-dot t-green"></span>
-        <span class="file-path">
-          db/innodb/row_lock_concurrency.sql &bull; <span id="mode-crumb" class="path-code">SKIP_LOCKED</span>
-        </span>
+  <div class="app-shell">
+    <!-- CLEAN HEADER -->
+    <header class="top-header">
+      <div class="brand-wrap">
+        <h1 class="brand-title">🎟️ Flash-Seat</h1>
+        <span class="brand-sub">MySQL Row-Locking &amp; Double-Booking Simulator</span>
       </div>
-      <div class="mode-badge-pill">
-        <span class="pulsing-indicator"></span>
-        <span>ZERO-OVERSELLING CONCURRENCY ENGINE</span>
+      <div id="header-mode-pill" class="status-pill">
+        MODE: SAFE BOOKING (SKIP LOCKED)
       </div>
     </header>
 
-    <!-- MAIN DUAL WORKSPACE -->
-    <main class="main-stage">
-      <!-- LEFT HERO COLUMN -->
-      <section class="hero-col" aria-label="Engine Dashboard">
-        <div>
-          <div class="domain-tag">DATABASE INTERNALS &amp; CONCURRENCY</div>
-          <h1 class="brand-headline">Flash-Seat</h1>
-          <p class="brand-subtext">
-            High-Concurrency Zero-Overselling Inventory Engine &amp; SQL Transaction Visualizer solving extreme traffic race conditions without deadlocks.
+    <!-- 2-COLUMN WORKSPACE -->
+    <main class="main-grid">
+      <!-- LEFT PANEL: STATS + CONTROLS -->
+      <aside class="left-panel">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div id="val-available" class="stat-val">48 / 48</div>
+            <div class="stat-lbl">Available Seats</div>
+          </div>
+          <div class="stat-card">
+            <div id="val-oversell" class="stat-val">0 (0.00%)</div>
+            <div class="stat-lbl">Double Bookings</div>
+          </div>
+          <div class="stat-card">
+            <div id="val-deadlocks" class="stat-val is-amber">0</div>
+            <div class="stat-lbl">SQL Deadlocks</div>
+          </div>
+          <div class="stat-card">
+            <div id="val-latency" class="stat-val is-blue">&lt; 1.2 ms</div>
+            <div class="stat-lbl">Avg Query Time</div>
+          </div>
+        </div>
+
+        <div class="control-box">
+          <span class="box-heading">1. Select Booking Mode</span>
+          <div class="mode-buttons">
+            <button id="btn-prod-mode" class="mode-btn active-safe" type="button">
+              ✅ Safe (Row Lock)
+            </button>
+            <button id="btn-naive-mode" class="mode-btn" type="button">
+              ⚠️ Normal (No Lock)
+            </button>
+          </div>
+          <p id="mode-hint" class="mode-hint">
+            <strong>Safe Mode:</strong> Uses <code>FOR UPDATE SKIP LOCKED</code>. 500 users booking at once will never get the same seat.
           </p>
 
-          <!-- 4 METRIC CARDS -->
-          <div class="metrics-quad">
-            <div id="tile-oversell" class="m-tile m-tile-oversell">
-              <div id="val-oversell" class="m-value m-val-green">0.00%</div>
-              <div class="m-label">OVERSELL RATE (ZERO DUPLICATE)</div>
-            </div>
-            <div id="tile-deadlocks" class="m-tile">
-              <div id="val-deadlocks" class="m-value m-val-green">0 Found</div>
-              <div class="m-label">DEADLOCKS (ERR 1213)</div>
-            </div>
-            <div id="tile-latency" class="m-tile">
-              <div id="val-latency" class="m-value m-val-amber">&lt; 1.2 ms</div>
-              <div class="m-label">ROW LOCK CONTENTION</div>
-            </div>
-            <div id="tile-bots" class="m-tile">
-              <div id="val-bots" class="m-value m-val-cyan">500 Bots</div>
-              <div class="m-label">TESTED STRESS LOAD</div>
-            </div>
+          <span class="box-heading">2. Test Concurrency</span>
+          <div class="action-buttons">
+            <button id="btn-launch-sim" class="btn-primary" type="button">
+              👥 Simulate 500 Users Booking
+            </button>
+            <button id="btn-reset-seats" class="btn-secondary" type="button">
+              🔄 Reset All 48 Seats
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- RIGHT PANEL: 2 CLEAN TABS -->
+      <section class="right-panel">
+        <div class="tabs-bar">
+          <div class="tab-group" role="tablist">
+            <button id="tab-seats" class="tab-btn active" type="button" role="tab">🏟️ Live Seats</button>
+            <button id="tab-report" class="tab-btn" type="button" role="tab">📊 SQL Report &amp; Speed</button>
           </div>
 
-          <!-- INTERACTIVE ATTACK CONTROLLER -->
-          <div class="interactive-deck">
-            <span class="deck-title">Concurrency Control Engine Mode</span>
-            <div class="segmented-modes">
-              <button id="btn-prod-mode" class="seg-btn active-prod" type="button">
-                <span>🛡️ Production (SKIP LOCKED)</span>
-              </button>
-              <button id="btn-naive-mode" class="seg-btn" type="button">
-                <span>💥 Naive SQL (No Locks)</span>
-              </button>
-            </div>
-
-            <div class="attack-actions">
-              <button id="btn-launch-attack" class="btn-fire" type="button">
-                <span>🚀 Launch 500 Bots Attack</span>
-              </button>
-              <button id="btn-purge-seats" class="btn-purge" type="button">
-                <span>🔄 Reset Stadium</span>
-              </button>
-            </div>
+          <div id="seats-legend" class="legend">
+            <span class="leg-item"><span class="leg-box leg-avail"></span> Available</span>
+            <span class="leg-item"><span class="leg-box leg-held"></span> Held (8m)</span>
+            <span class="leg-item"><span class="leg-box leg-booked"></span> Booked</span>
+            <span class="leg-item"><span class="leg-box leg-oversold"></span> Double Booked</span>
           </div>
         </div>
 
-        <!-- 5 TECH BADGES (FROM SCREENSHOT) -->
-        <div class="tech-badges-cluster">
-          <span class="tech-badge">MySQL 8.0 InnoDB</span>
-          <span class="tech-badge">SELECT FOR UPDATE SKIP LOCKED</span>
-          <span class="tech-badge">Node.js Workers</span>
-          <span class="tech-badge">SSE Real-Time Stream</span>
-          <span class="tech-badge">Pessimistic Locking</span>
+        <!-- TAB 1: LIVE SEATS + SQL STREAM -->
+        <div id="panel-seats">
+          <div class="stage-screen">STAGE / SCREEN THIS WAY</div>
+
+          <div id="stadium-rows" class="seat-rows-wrap">
+            <!-- Rows A, B, C, D (12 seats each) rendered cleanly via app.js -->
+          </div>
+
+          <div class="sql-box">
+            <span class="sql-box-title">LIVE SQL TRANSACTION LOG (Click any green seat to hold it, or run 500-user simulation)</span>
+            <div id="sql-stream" class="sql-stream"></div>
+          </div>
         </div>
-      </section>
 
-      <!-- RIGHT STADIUM DISPLAY HUD -->
-      <section class="stadium-stage" aria-label="Stadium Inventory HUD">
-        <div class="stadium-hud-box">
-          <!-- HUD TAB SWITCHER -->
-          <div class="hud-tabs" role="tablist">
-            <button id="tab-matrix" class="hud-tab-btn active" type="button" role="tab">🏟️ Stadium Matrix</button>
-            <button id="tab-analytics" class="hud-tab-btn" type="button" role="tab">📊 SQL Analytics</button>
-            <button id="tab-explain" class="hud-tab-btn" type="button" role="tab">⚡ EXPLAIN Plan</button>
-          </div>
-
-          <!-- TAB 1: STADIUM MATRIX + LIVE SQL PIPELINE -->
-          <div id="panel-matrix">
-            <div class="hud-top-meta">
-              <div class="hud-headline">
-                <span>🏟️ STADIUM INVENTORY HUD (500 CONCURRENT BOTS)</span>
-              </div>
-              <div class="hud-legend">
-                <span class="leg-dot"><span class="dot-avail">&bull;</span> Available</span>
-                <span class="leg-dot"><span class="dot-held">&bull;</span> Held (TTL 8m)</span>
-                <span class="leg-dot"><span class="dot-booked">&bull;</span> Booked</span>
-              </div>
+        <!-- TAB 2: SQL REPORT & INDEX SPEED -->
+        <div id="panel-report" class="hidden">
+          <div class="report-summary">
+            <div class="r-card">
+              <div id="r-revenue" class="r-val">₹0</div>
+              <div class="r-lbl">Total Revenue</div>
             </div>
-
-            <!-- 48 STADIUM SEATS (A1 to D12) -->
-            <div id="stadium-grid" class="stadium-matrix-grid">
-              <!-- Dynamically populated via app.js -->
+            <div class="r-card">
+              <div id="r-bookings" class="r-val">0</div>
+              <div class="r-lbl">Total Bookings</div>
             </div>
-
-            <!-- INNODB CONCURRENCY PIPELINE CODE / TELEMETRY VIEW -->
-            <div class="sql-pipeline-panel">
-              <span class="sql-pipeline-header">-- INNODB CONCURRENCY PIPELINE (ATOMIC TRANSACTION)</span>
-              <div id="code-stream" class="code-stream-view">
-                <div class="sql-log-line"><span class="c-kw">START TRANSACTION;</span></div>
-                <div class="sql-log-line">
-                  <span class="c-kw">SELECT</span> seat_id, tier, price <span class="c-kw">FROM</span> event_seats
-                </div>
-                <div class="sql-log-line">
-                  &nbsp;&nbsp;<span class="c-kw">WHERE</span> status = <span class="c-str">'AVAILABLE'</span> <span class="c-kw">AND</span> section_id = <span class="c-num">4</span>
-                </div>
-                <div class="sql-log-line">
-                  &nbsp;&nbsp;<span class="c-kw">FOR UPDATE SKIP LOCKED LIMIT</span> <span class="c-num">1</span>;
-                </div>
-                <div class="sql-log-line">
-                  <span class="c-kw">UPDATE</span> event_seats <span class="c-kw">SET</span> status = <span class="c-str">'HELD'</span>, held_expires_at = <span class="c-kw">NOW()</span> + <span class="c-kw">INTERVAL</span> <span class="c-num">8 MINUTE</span> <span class="c-kw">WHERE</span> seat_id = <span class="c-num">42</span>;
-                </div>
-                <div class="sql-log-line">
-                  <span class="c-kw">COMMIT;</span> <span class="c-cmt">-- Lock released in 0.82ms. ZERO queue block.</span>
-                </div>
-              </div>
+            <div class="r-card">
+              <div id="r-duplicates" class="r-val">0</div>
+              <div class="r-lbl">Double-Booked Seats</div>
             </div>
           </div>
 
-          <!-- TAB 2: SQL ANALYTICS (WINDOW FUNCTIONS & FORENSICS) -->
-          <div id="panel-analytics" class="hidden">
-            <div class="analytics-summary-bar">
-              <div class="a-stat">
-                <div id="a-total-rev" class="a-stat-val">₹0</div>
-                <div class="a-stat-lbl">Total Confirmed Revenue</div>
-              </div>
-              <div class="a-stat">
-                <div id="a-total-bookings" class="a-stat-val">0</div>
-                <div class="a-stat-lbl">Total Bookings Rows</div>
-              </div>
-              <div class="a-stat">
-                <div id="a-oversold-seats" class="a-stat-val">0</div>
-                <div class="a-stat-lbl">Oversold Seats (HAVING &gt; 1)</div>
-              </div>
-            </div>
-
-            <div class="analytics-table-wrap">
-              <table class="analytics-table">
-                <thead>
-                  <tr>
-                    <th>Rank</th>
-                    <th>Tier</th>
-                    <th>Booked / Total</th>
-                    <th>Occupancy %</th>
-                    <th>Revenue</th>
-                    <th>Share %</th>
-                  </tr>
-                </thead>
-                <tbody id="analytics-tier-body"></tbody>
-              </table>
-            </div>
-
-            <span class="sql-pipeline-header">-- FORENSIC AUDIT: GROUP BY seat_id HAVING COUNT(id) &gt; 1</span>
-            <div id="forensic-list" class="forensic-box">
-              <div class="forensic-clean">✅ 0 duplicate seat collisions detected.</div>
-            </div>
+          <div class="report-table-wrap">
+            <table class="report-table">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Tier</th>
+                  <th>Booked / Total</th>
+                  <th>Occupancy</th>
+                  <th>Revenue</th>
+                  <th>Share</th>
+                </tr>
+              </thead>
+              <tbody id="report-tier-body"></tbody>
+            </table>
           </div>
 
-          <!-- TAB 3: EXPLAIN ANALYZE (COMPOSITE INDEX BENCHMARK) -->
-          <div id="panel-explain" class="hidden">
-            <div class="explain-header-row">
-              <span id="explain-speedup" class="explain-speedup-badge">Speedup: --x Faster</span>
-              <button id="btn-run-explain" class="btn-benchmark" type="button">⚡ Run 10k-Row Benchmark</button>
+          <div id="forensic-list" class="forensic-box">
+            <div class="forensic-ok">✅ No double-booked seats found.</div>
+          </div>
+
+          <div class="explain-head">
+            <span id="speed-badge" class="speed-badge">Index Speedup: --</span>
+            <button id="btn-run-explain" class="btn-small" type="button">⚡ Run Index Speed Test (10k Rows)</button>
+          </div>
+
+          <div class="explain-grid">
+            <div class="ex-card ex-bad">
+              <div class="ex-title-bad">❌ Without Index (Full Table Scan)</div>
+              <div class="ex-kv">Scan Type: <strong id="ex-bad-type">ALL</strong></div>
+              <div class="ex-kv">Rows Checked: <strong id="ex-bad-rows">--</strong></div>
+              <div class="ex-kv">Avg Time: <strong id="ex-bad-ms">-- ms</strong></div>
             </div>
-
-            <div class="explain-grid">
-              <div class="explain-card explain-card-bad">
-                <div class="explain-title-bad">❌ Before Index (Full Table Scan)</div>
-                <div class="explain-kv">Access Type: <strong id="ex-bad-type">ALL</strong></div>
-                <div class="explain-kv">Key Used: <strong id="ex-bad-key">NULL</strong></div>
-                <div class="explain-kv">Rows Examined: <strong id="ex-bad-rows">--</strong></div>
-                <div class="explain-kv">Avg Latency: <strong id="ex-bad-ms">-- ms</strong></div>
-                <div id="ex-bad-plan" class="explain-tree">--</div>
-              </div>
-
-              <div class="explain-card explain-card-good">
-                <div class="explain-title-good">✅ After Composite B-Tree Index</div>
-                <div class="explain-kv">Access Type: <strong id="ex-good-type">ref</strong></div>
-                <div class="explain-kv">Key Used: <strong id="ex-good-key">idx_seat_status_lookup</strong></div>
-                <div class="explain-kv">Rows Examined: <strong id="ex-good-rows">--</strong></div>
-                <div class="explain-kv">Avg Latency: <strong id="ex-good-ms">-- ms</strong></div>
-                <div id="ex-good-plan" class="explain-tree">--</div>
-              </div>
+            <div class="ex-card ex-good">
+              <div class="ex-title-good">✅ With Composite Index</div>
+              <div class="ex-kv">Scan Type: <strong id="ex-good-type">ref</strong></div>
+              <div class="ex-kv">Rows Checked: <strong id="ex-good-rows">--</strong></div>
+              <div class="ex-kv">Avg Time: <strong id="ex-good-ms">-- ms</strong></div>
             </div>
           </div>
         </div>
