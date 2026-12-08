@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 420" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070a10"/>
+      <stop offset="55%" stop-color="#0d1320"/>
+      <stop offset="100%" stop-color="#080b12"/>
+    </linearGradient>
+    <linearGradient id="amber-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#f59e0b" stroke-opacity="0.05" stroke-width="0.8"/>
+    </pattern>
+  </defs>
+
+  <style>
+    .sans { font-family: 'Segoe UI', -apple-system, system-ui, sans-serif; }
+    .mono { font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace; }
+  </style>
+
+  <!-- Frame -->
+  <rect x="6" y="6" width="808" height="408" rx="16" fill="url(#bg)" stroke="#f59e0b" stroke-opacity="0.35" stroke-width="1.5"/>
+  <rect x="8" y="8" width="804" height="404" rx="14" fill="url(#grid)"/>
+
+  <!-- Top Bar -->
+  <rect x="16" y="16" width="788" height="38" rx="8" fill="#090d16" stroke="#1e293b" stroke-width="1"/>
+  <circle cx="34" cy="35" r="5" fill="#ff5f56"/>
+  <circle cx="50" cy="35" r="5" fill="#ffbd2e"/>
+  <circle cx="66" cy="35" r="5" fill="#27c93f"/>
+  <text x="86" y="39" class="mono" font-size="10.5" fill="#94a3b8">db/innodb/row_lock_concurrency.sql • <tspan fill="#38bdf8" font-weight="700">SKIP_LOCKED</tspan></text>
+
+  <rect x="572" y="24" width="218" height="22" rx="11" fill="#1f1606" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1"/>
+  <circle cx="585" cy="35" r="3.5" fill="#f59e0b"/>
+  <text x="595" y="38.5" class="mono" font-size="9" font-weight="700" fill="#fbbf24">ZERO-OVERSELLING ENGINE</text>
+
+  <!-- Left Hero -->
+  <text x="32" y="86" class="sans" font-size="10" font-weight="800" fill="#f59e0b" letter-spacing="1.6">DATABASE INTERNALS &amp; CONCURRENCY</text>
+  <text x="32" y="122" class="sans" font-size="34" font-weight="900" fill="#ffffff">Flash-Seat</text>
+  <text x="32" y="144" class="sans" font-size="11.5" fill="#94a3b8">High-Concurrency Seat Reservation &amp; Live SQL</text>
+  <text x="32" y="160" class="sans" font-size="11.5" fill="#94a3b8">Transaction Visualizer without deadlocks.</text>
+
+  <!-- 4 KPI Cards -->
+  <rect x="32" y="180" width="152" height="58" rx="10" fill="#121826" stroke="#10b981" stroke-opacity="0.4"/>
+  <text x="44" y="206" class="mono" font-size="18" font-weight="800" fill="#10b981">0.00%</text>
+  <text x="44" y="224" class="sans" font-size="8.5" font-weight="700" fill="#94a3b8">DOUBLE BOOKINGS</text>
+
+  <rect x="196" y="180" width="152" height="58" rx="10" fill="#121826" stroke="#1e293b"/>
+  <text x="208" y="206" class="mono" font-size="18" font-weight="800" fill="#34d399">0 Found</text>
+  <text x="208" y="224" class="sans" font-size="8.5" font-weight="700" fill="#94a3b8">DEADLOCKS (ERR 1213)</text>
+
+  <rect x="32" y="248" width="152" height="58" rx="10" fill="#121826" stroke="#1e293b"/>
+  <text x="44" y="274" class="mono" font-size="18" font-weight="800" fill="#f59e0b">&lt; 1.2 ms</text>
+  <text x="44" y="292" class="sans" font-size="8.5" font-weight="700" fill="#94a3b8">ROW LOCK LATENCY</text>
+
+  <rect x="196" y="248" width="152" height="58" rx="10" fill="#121826" stroke="#1e293b"/>
+  <text x="208" y="274" class="mono" font-size="18" font-weight="800" fill="#38bdf8">500 Users</text>
+  <text x="208" y="292" class="sans" font-size="8.5" font-weight="700" fill="#94a3b8">CONCURRENT STRESS</text>
+
+  <!-- Mode Comparison Mini Box -->
+  <rect x="32" y="322" width="316" height="72" rx="10" fill="#0b0f18" stroke="#1e293b"/>
+  <text x="44" y="342" class="mono" font-size="9.5" font-weight="700" fill="#fca5a5">⚠ Normal (No Lock)  → Duplicate Seats + Err 1213</text>
+  <text x="44" y="362" class="mono" font-size="9.5" font-weight="700" fill="#34d399">✓ Safe (SKIP LOCKED) → Atomic X-Lock, 0% Oversell</text>
+  <text x="44" y="381" class="mono" font-size="8.5" fill="#64748b">Includes Window Analytics + EXPLAIN Index Benchmark</text>
+
+  <!-- Right HUD Panel -->
+  <rect x="372" y="70" width="424" height="324" rx="14" fill="#090d16" stroke="#f59e0b" stroke-opacity="0.28"/>
+  <text x="390" y="94" class="sans" font-size="10.5" font-weight="800" fill="#f8fafc">🏟️ 48-SEAT STADIUM MATRIX (A1–D12)</text>
+  <circle cx="634" cy="90" r="4" fill="#10b981"/>
+  <text x="642" y="94" class="sans" font-size="9" fill="#94a3b8">Avail</text>
+  <circle cx="678" cy="90" r="4" fill="#f59e0b"/>
+  <text x="686" y="94" class="sans" font-size="9" fill="#94a3b8">Held</text>
+  <circle cx="722" cy="90" r="4" fill="#ef4444"/>
+  <text x="730" y="94" class="sans" font-size="9" fill="#94a3b8">Booked</text>
+
+  <!-- Seat Rows Preview (4 rows x 8 cols stylized) -->
+  <!-- Row A -->
+  <rect x="390" y="110" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="403" y="127" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">A1</text>
+  <rect x="438" y="110" width="42" height="26" rx="5" fill="#2d1d07" stroke="#f59e0b"/><text x="451" y="127" class="mono" font-size="9.5" font-weight="700" fill="#fde047">A2</text>
+  <rect x="486" y="110" width="42" height="26" rx="5" fill="#320f14" stroke="#ef4444"/><text x="499" y="127" class="mono" font-size="9.5" font-weight="700" fill="#fca5a5">A3</text>
+  <rect x="534" y="110" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="547" y="127" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">A4</text>
+  <rect x="594" y="110" width="42" height="26" rx="5" fill="#320f14" stroke="#ef4444"/><text x="607" y="127" class="mono" font-size="9.5" font-weight="700" fill="#fca5a5">A5</text>
+  <rect x="642" y="110" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="655" y="127" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">A6</text>
+  <rect x="690" y="110" width="42" height="26" rx="5" fill="#2d1d07" stroke="#f59e0b"/><text x="703" y="127" class="mono" font-size="9.5" font-weight="700" fill="#fde047">A7</text>
+  <rect x="738" y="110" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="751" y="127" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">A8</text>
+
+  <!-- Row B -->
+  <rect x="390" y="144" width="42" height="26" rx="5" fill="#320f14" stroke="#ef4444"/><text x="403" y="161" class="mono" font-size="9.5" font-weight="700" fill="#fca5a5">B1</text>
+  <rect x="438" y="144" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="451" y="161" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">B2</text>
+  <rect x="486" y="144" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="499" y="161" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">B3</text>
+  <rect x="534" y="144" width="42" height="26" rx="5" fill="#2d1d07" stroke="#f59e0b"/><text x="547" y="161" class="mono" font-size="9.5" font-weight="700" fill="#fde047">B4</text>
+  <rect x="594" y="144" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="607" y="161" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">B5</text>
+  <rect x="642" y="144" width="42" height="26" rx="5" fill="#320f14" stroke="#ef4444"/><text x="655" y="161" class="mono" font-size="9.5" font-weight="700" fill="#fca5a5">B6</text>
+  <rect x="690" y="144" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="703" y="161" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">B7</text>
+  <rect x="738" y="144" width="42" height="26" rx="5" fill="#320f14" stroke="#ef4444"/><text x="751" y="161" class="mono" font-size="9.5" font-weight="700" fill="#fca5a5">B8</text>
+
+  <!-- Row C -->
+  <rect x="390" y="178" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="403" y="195" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">C1</text>
+  <rect x="438" y="178" width="42" height="26" rx="5" fill="#320f14" stroke="#ef4444"/><text x="451" y="195" class="mono" font-size="9.5" font-weight="700" fill="#fca5a5">C2</text>
+  <rect x="486" y="178" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="499" y="195" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">C3</text>
+  <rect x="534" y="178" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="547" y="195" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">C4</text>
+  <rect x="594" y="178" width="42" height="26" rx="5" fill="#2d1d07" stroke="#f59e0b"/><text x="607" y="195" class="mono" font-size="9.5" font-weight="700" fill="#fde047">C5</text>
+  <rect x="642" y="178" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="655" y="195" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">C6</text>
+  <rect x="690" y="178" width="42" height="26" rx="5" fill="#320f14" stroke="#ef4444"/><text x="703" y="195" class="mono" font-size="9.5" font-weight="700" fill="#fca5a5">C7</text>
+  <rect x="738" y="178" width="42" height="26" rx="5" fill="#062c22" stroke="#10b981"/><text x="751" y="195" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">C8</text>
+
+  <!-- Live SQL Box -->
+  <rect x="390" y="220" width="390" height="158" rx="10" fill="#05070c" stroke="#1e293b"/>
+  <text x="404" y="240" class="mono" font-size="9" font-weight="700" fill="#f59e0b">-- INNODB CONCURRENCY PIPELINE (SSE LIVE STREAM)</text>
+  <text x="404" y="262" class="mono" font-size="9.5" fill="#38bdf8">START TRANSACTION;</text>
+  <text x="404" y="280" class="mono" font-size="9.5" fill="#e2e8f0"><tspan fill="#38bdf8">SELECT</tspan> id, seat_number, price <tspan fill="#38bdf8">FROM</tspan> seats</text>
+  <text x="404" y="298" class="mono" font-size="9.5" fill="#e2e8f0">  <tspan fill="#38bdf8">WHERE</tspan> status = <tspan fill="#34d399">'AVAILABLE'</tspan></text>
+  <text x="404" y="316" class="mono" font-size="9.5" fill="#fbbf24">  FOR UPDATE SKIP LOCKED LIMIT 1;</text>
+  <text x="404" y="336" class="mono" font-size="9.5" fill="#e2e8f0"><tspan fill="#38bdf8">UPDATE</tspan> seats <tspan fill="#38bdf8">SET</tspan> status = <tspan fill="#34d399">'BOOKED'</tspan> <tspan fill="#38bdf8">WHERE</tspan> id = 42;</text>
+  <text x="404" y="356" class="mono" font-size="9.5" fill="#64748b"><tspan fill="#38bdf8">COMMIT;</tspan> -- X-Lock released in 0.82ms. 0% oversell.</text>
+</svg>

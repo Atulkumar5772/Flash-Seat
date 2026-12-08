@@ -1,132 +1,135 @@
 <div align="center">
 
-# 🎟️ Flash-Seat — Zero-Overselling Concurrency Engine & SQL Transaction Visualizer
+# 🎟️ Flash-Seat — High-Concurrency Zero-Overselling Inventory Engine
 
-[![Database: MySQL 8.0 InnoDB](https://img.shields.io/badge/Database-MySQL_8.0_InnoDB-00758F?style=for-the-badge&logo=mysql&logoColor=white)](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)
-[![Concurrency: SKIP LOCKED](https://img.shields.io/badge/Pessimistic_Locking-SKIP_LOCKED-10b981?style=for-the-badge&logo=shield)](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)
-[![Telemetry: SSE Stream](https://img.shields.io/badge/Real--Time-SSE_Stream-f59e0b?style=for-the-badge)](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events)
+[![MySQL 8.0 InnoDB](https://img.shields.io/badge/MySQL_8.0-InnoDB_Locking-00758F?style=for-the-badge&logo=mysql&logoColor=white)](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)
+[![SKIP LOCKED](https://img.shields.io/badge/Concurrency-SKIP_LOCKED-10b981?style=for-the-badge)](db/schema.sql)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![SSE Telemetry](https://img.shields.io/badge/Telemetry-Live_SSE-f59e0b?style=for-the-badge)](backend/src/controllers/sseController.js)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-<br><br>
+<br>
 
-*High-Concurrency Zero-Overselling Inventory Engine & SQL Transaction Visualizer solving extreme traffic race conditions without deadlocks.*
+<img src="assets/flashseat-preview.svg" alt="Flash-Seat Stadium Matrix & SQL Concurrency Preview" width="100%"/>
+
+<br>
+
+*An ACID-compliant ticket reservation simulator and SQL transaction visualizer demonstrating how **MySQL 8.0 `SELECT ... FOR UPDATE SKIP LOCKED`** eliminates double-booking race conditions and **InnoDB Deadlock Error 1213** under 500 concurrent users.*
 
 </div>
 
 ---
 
-## 📌 1. Real-World Incident: The BookMyShow & IRCTC Nightmare
+## 📌 Why Flash-Seat Exists
 
-In the **Coldplay & Diljit Dosanjh 2024 tours** on BookMyShow, over **1.3 Crore concurrent requests** hit the servers within seconds for only 10,000 available tickets. Systems allowed users to select seats, but checkout transactions failed en masse, or identical seats were allocated to multiple users simultaneously (**Overselling / Double Booking**), triggering consumer court inquiries and severe brand damage.
+During mega-events (like **BookMyShow Coldplay / Diljit Dosanjh** or **IRCTC Tatkal**), thousands of users hit the server at the exact same millisecond for a handful of seats. Standard CRUD code breaks immediately:
 
-### The Root Cause: The Naive SQL Antipattern
-Standard CRUD applications use an unlocked Read-then-Write sequence:
 ```sql
--- Step 1: Check availability
-SELECT id FROM seats WHERE status = 'AVAILABLE' LIMIT 2;
-
--- Step 2: Application code processes payment, then executes:
-UPDATE seats SET status = 'HELD' WHERE id IN (101, 102);
+-- ❌ NAIVE SQL ANTIPATTERN: Unlocked read followed by late write
+SELECT id FROM seats WHERE status = 'AVAILABLE' LIMIT 1;
+-- 50 threads read the SAME seat -> all 50 run UPDATE -> Double-Booking + Deadlocks!
+UPDATE seats SET status = 'BOOKED' WHERE id = 42;
 ```
 
-### The Disaster Under Extreme Concurrency:
-1. **Race Condition & Double Booking:** When hundreds of threads execute Step 1 at the exact same millisecond, they all read the **exact same available seats**. Every thread proceeds to Step 2, allocating the same seats to different users.
-2. **InnoDB Deadlock Error 1213:** When concurrent threads attempt to update rows in conflicting orders, MySQL InnoDB's lock manager detects a cycle and terminates transactions with:
-   `[ERROR 1213] Deadlock found when trying to get lock; try restarting transaction.`
-
----
-
-## ⚡ 2. The Solution: `SELECT ... FOR UPDATE SKIP LOCKED`
+**Flash-Seat** fixes this using pessimistic row-level locking (`FOR UPDATE SKIP LOCKED`), skipping rows already locked by active transactions without blocking the thread queue:
 
 ```sql
+-- ✅ PRODUCTION ENGINE: Atomic X-Lock + Non-Blocking Row Skip
 START TRANSACTION;
+SELECT id, seat_number, price FROM seats
+WHERE event_id = 1 AND status = 'AVAILABLE'
+LIMIT 1 FOR UPDATE SKIP LOCKED;
 
--- 1. Free rows are selected with an instantaneous Exclusive Lock (X-Lock).
--- Rows already locked by concurrent transactions are SKIPPED without blocking the thread queue:
-SELECT id, seat_number, price 
-FROM seats 
-WHERE event_id = 1 
-  AND status = 'AVAILABLE' 
-LIMIT 1 
-FOR UPDATE SKIP LOCKED;
-
--- 2. Mark the seat HELD or BOOKED:
-UPDATE seats 
-SET status = 'HELD',
-    held_by_user_id = 'user_atul_99',
-    held_at = NOW(),
-    held_expires_at = NOW() + INTERVAL 8 MINUTE,
-    version = version + 1
-WHERE id = 42;
-
-COMMIT; -- Lock released in 0.82ms. ZERO queue block.
+UPDATE seats SET status = 'BOOKED', held_by_user_id = ? WHERE id = ?;
+COMMIT;
 ```
 
-### Why `SKIP LOCKED` Eliminates Deadlocks and Latency:
-* **Standard `FOR UPDATE`:** Forces waiting threads into a contention queue. If 500 threads fight for a seat, latency explodes into seconds and deadlocks occur.
-* **`FOR UPDATE SKIP LOCKED`:** Tells the InnoDB engine: *"If row 42 is locked by another transaction, skip past it instantly and claim row 43!"*
-* **Guarantees:** **0.00% Oversell**, **0 Deadlocks**, and **< 1.2ms lock contention latency**.
+| Metric | ⚠️ Normal Mode (No Lock) | ✅ Safe Mode (`SKIP LOCKED`) |
+| :--- | :--- | :--- |
+| **Double Bookings** | High (Multiple users per seat) | **0 (0.00% Oversell)** |
+| **InnoDB Deadlocks (`ERR 1213`)** | Frequent under contention | **0 Found** |
+| **Queue Blocking** | High lock contention | **Zero queue block** |
 
 ---
 
-## 🏟️ 3. Stadium Inventory HUD & Architecture
+## ✨ Key Features
 
-The visualizer models a real 48-seat stadium matrix matching our operations dashboard:
-* **Row A (VIP):** Seats A1 to A12 (Gold Tier)
-* **Row B (PREMIUM):** Seats B1 to B12 (Cyan Tier)
-* **Row C (STANDARD):** Seats C1 to C12
-* **Row D (STANDARD):** Seats D1 to D12
+* **🏟️ Interactive 48-Seat Theater Matrix (`A1`–`D12`):** Color-coded seats (**Green** Available, **Yellow** Selected/Held, **Red** Booked, **Crimson + `Nx` badge** Double-Booked) across VIP (`₹5,000`), Premium (`₹3,500`), and Standard (`₹1,500–₹1,800`) tiers.
+* **🛒 Full Select / Unselect / Confirm Flow:** Click green seats to hold (`8-minute TTL` with live `MM:SS` countdown), click yellow seats or cart chips to release, and confirm bookings with `BK-XXXX` receipt generation.
+* **👥 500-User Concurrency Simulator:** Side-by-side toggle between **Safe (`SKIP LOCKED`)** and **Normal (`No Lock`)** modes.
+* **📡 Live SQL Transaction Stream (SSE):** Real-time Server-Sent Events console streaming transactions, lock modes, and deadlock alerts without connection leaks.
+* **📊 SQL Analytics & Forensics (`db/analytics.sql`):** Tier revenue & occupancy breakdown using **Window Functions (`SUM() OVER()`, `RANK() OVER()`)**, CTEs, and `HAVING COUNT(*) > 1` double-booking forensics.
+* **⚡ `EXPLAIN ANALYZE` Index Benchmark (`db/explain_benchmark.sql`):** Live 10,000-row comparison between Full Table Scan (`type: ALL`) and Composite B-Tree Index (`idx_seat_status_lookup`, `type: ref`).
+* **🛡️ Production Hardening:** Strict Same-Origin CORS, Helmet CSP (zero `unsafe-inline`), sliding-window rate limiting, strict integer ID validation, hold-ownership checks, and 8-minute background TTL sweeping.
 
-```
-                       ┌───────────────────────────┐
-                       │    500 CONCURRENT BOTS    │
-                       └─────────────┬─────────────┘
-                                     │
-                      ┌──────────────┴──────────────┐
-                      ▼                             ▼
-           [ MODE 1: NAIVE SQL ]         [ MODE 2: SKIP LOCKED ]
-           SELECT without Locks          SELECT ... FOR UPDATE
-           💥 Race Conditions                    SKIP LOCKED
-           💥 Deadlocks Occur            🛡️ Atomic Row Locks (X)
-           💥 30-40% Overselling         🛡️ 0% Oversell / 0 Deadlocks
-                      │                             │
-                      └──────────────┬──────────────┘
-                                     │
-                                     ▼
-                       ┌───────────────────────────┐
-                       │    LIVE SQL SSE STREAM    │
-                       │    Pushed to UI Terminal  │
-                       └───────────────────────────┘
+---
+
+## 📂 Project Structure
+
+```text
+Flash-Seat/
+├── assets/
+│   └── flashseat-preview.svg          # Architecture & HUD preview banner
+├── backend/
+│   ├── package.json
+│   └── src/
+│       ├── config/db.js               # MySQL2 pool adapter + In-Memory InnoDB simulator
+│       ├── controllers/               # Booking, Attack, Analytics & SSE controllers
+│       ├── middleware/                # Sliding-window rate limiter & error handler
+│       ├── services/                  # Naive, Production SKIP LOCKED, Sweeper, Stress & Analytics
+│       └── server.js                  # Hardened Express server
+├── db/
+│   ├── schema.sql                     # MySQL 8.0 DDL & composite indexes
+│   ├── seed.sql                       # 48 stadium seats (A1–D12)
+│   ├── analytics.sql                  # Window functions, CTEs & HAVING > 1 forensics
+│   └── explain_benchmark.sql          # Full scan vs composite index EXPLAIN queries
+├── frontend/public/
+│   ├── index.html                     # Accessible 2-tab dashboard
+│   ├── style.css                      # Dark theater-seat UI & KPI strip
+│   └── app.js                         # Cart, 8m countdown, SSE stream & reports
+├── tests/
+│   └── concurrency_test.js            # 9-test automated concurrency & security suite
+├── Dockerfile & docker-compose.yml    # Non-root containerized deployment
+└── README.md
 ```
 
 ---
 
-## 💻 4. Running Locally
+## 💻 Quick Start
 
-### 1. Start Backend & UI:
+### 1. Run Locally
 ```bash
 cd backend
 npm install
 npm start
 ```
-Open in browser:
-```text
-http://localhost:4000
-```
+Open **`http://localhost:4000`** in your browser.
 
-### 2. Run Automated Concurrency Test Suite:
+*(Runs out-of-the-box using the built-in In-Memory InnoDB Simulator; set `MYSQL_HOST`, `MYSQL_USER`, `MYSQL_PASSWORD`, and `MYSQL_DATABASE` and load `db/schema.sql` + `db/seed.sql` when connecting a live MySQL 8.0 instance.)*
+
+### 2. Run Automated Tests
 ```bash
-node tests/concurrency_test.js
+cd backend
+npm test
+```
+Verifies **9/9 tests**: Healthcheck, 48-seat matrix, strict CORS, 500-bot `SKIP_LOCKED` (`0.00%` oversell, `0` deadlocks), reset, Naive oversell detection, SQL Analytics (`HAVING > 1`), `EXPLAIN` index benchmark, and Select → Ownership Check → Release → Confirm booking lifecycle.
+
+### 3. Run with Docker
+```bash
+docker compose up --build
 ```
 
 ---
 
-## 🎯 5. Resume Bullet Points & Interview Talking Points
+## 👨‍💻 Author
 
-### Resume Bullet Points:
-* **High-Concurrency Ticket Engine:** Engineered **Flash-Seat**, an ACID-compliant inventory reservation engine resolving race conditions and overselling during BookMyShow/IRCTC-scale traffic surges.
-* **Deadlock Elimination:** Implemented pessimistic row-level locking using **MySQL 8.0 InnoDB `SELECT ... FOR UPDATE SKIP LOCKED`**, eliminating thread deadlocks (Error 1213) and reducing lock contention latency to **< 1.2ms** under 500 concurrent bots.
-* **Dual-Mode Visualizer:** Built a full-stack real-time SQL Query & Lock Telemetry Terminal streamed via Server-Sent Events (SSE), proving 0.00% overselling in production mode versus 38% duplicate fraud in naive SQL.
+<div align="center">
 
-### Interview Talking Script:
-> *"Sir, most developers write basic CRUD queries, but when 10,000 users try to book the same last seat, standard SQL fails because multiple threads read the same available row before committing. In Flash-Seat, I proved how `SELECT ... FOR UPDATE SKIP LOCKED` solves this. Unlike traditional `FOR UPDATE` which blocks threads in a queue and triggers Deadlock 1213, `SKIP LOCKED` instructs InnoDB to skip rows locked by other active transactions without blocking, achieving atomic reservation with 0.00% oversell and sub-1.2ms lock latency under 500 concurrent bots."*
+### Atul Kumar
+**Computer Science Student @ PIET Jaipur (2024–2028) • Red Hat Intern • Salesforce Developer**
+
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Atulkumar5772)
+&nbsp;
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/atul-kumar-454b34380/)
+
+</div>
